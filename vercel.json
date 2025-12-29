@@ -3,6 +3,5 @@
   "buildCommand": "cd apps/web/nextjs-app && npm run build",
   "devCommand": "cd apps/web/nextjs-app && npm run dev",
   "installCommand": "cd apps/web/nextjs-app && npm install",
-  "outputDirectory": "apps/web/nextjs-app/.next",
-  "ignoreCommand": "echo 'no-op'"
+  "outputDirectory": "apps/web/nextjs-app/.next"
 }
