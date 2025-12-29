@@ -4,13 +4,25 @@ import { ProjectCreateSchema } from "@/lib/schemas";
 
 export async function GET() {
   const supabase = supabaseServer();
-  const { data, error } = await supabase.from("projects").select("*").order("created_at", { ascending: false });
+
+  const { data: authData, error: authErr } = await supabase.auth.getUser();
+  if (authErr || !authData.user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const { data, error } = await supabase
+    .from("projects")
+    .select("*")
+    .order("created_at", { ascending: false });
+
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json(data ?? []);
 }
 
 export async function POST(req: Request) {
   const supabase = supabaseServer();
+
+  const { data: authData, error: authErr } = await supabase.auth.getUser();
+  if (authErr || !authData.user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
   const body = await req.json().catch(() => ({}));
   const parsed = ProjectCreateSchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
@@ -20,7 +32,11 @@ export async function POST(req: Request) {
 
   const { data, error } = await supabase
     .from("projects")
-    .insert({ ...parsed.data, workspace_id: ws })
+    .insert({
+      ...parsed.data,
+      workspace_id: ws,
+      created_by: authData.user.id, // explicit, even though DB default exists
+    })
     .select("*")
     .single();
 
