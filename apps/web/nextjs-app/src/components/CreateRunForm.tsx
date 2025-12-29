@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
 type Project = { id: string; name: string };
 
@@ -11,7 +11,8 @@ export function CreateRunForm({
   projects: Project[];
   onCreated: () => void;
 }) {
-  const [projectId, setProjectId] = useState(projects[0]?.id ?? "");
+  const defaultProjectId = useMemo(() => projects[0]?.id ?? "", [projects]);
+  const [projectId, setProjectId] = useState(defaultProjectId);
   const [workflow, setWorkflow] = useState("ert_ip_placeholder");
   const [configText, setConfigText] = useState("{\n  \n}");
   const [busy, setBusy] = useState(false);
@@ -21,19 +22,26 @@ export function CreateRunForm({
     setErr(null);
     setBusy(true);
     try {
+      if (!projectId) throw new Error("Create/select a project first.");
+
       let config = {};
-      try { config = JSON.parse(configText || "{}"); } catch { throw new Error("Config must be valid JSON"); }
+      try {
+        config = JSON.parse(configText || "{}");
+      } catch {
+        throw new Error("Config must be valid JSON.");
+      }
 
       const res = await fetch("/api/runs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ project_id: projectId, workflow_name: workflow, config }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data?.error ?? "Failed to create run");
+
       onCreated();
     } catch (e: any) {
-      setErr(e.message ?? "Error");
+      setErr(e?.message ?? "Error");
     } finally {
       setBusy(false);
     }
@@ -50,7 +58,9 @@ export function CreateRunForm({
           onChange={(e) => setProjectId(e.target.value)}
         >
           {projects.map((p) => (
-            <option key={p.id} value={p.id}>{p.name}</option>
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
           ))}
         </select>
 
@@ -65,7 +75,7 @@ export function CreateRunForm({
         </select>
 
         <textarea
-          className="w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm font-mono outline-none"
+          className="w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs font-mono outline-none"
           rows={7}
           value={configText}
           onChange={(e) => setConfigText(e.target.value)}
