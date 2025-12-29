@@ -1,0 +1,32 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Smooth fonts + sensible defaults */
+html, body { height: 100%; }
+* { box-sizing: border-box; }
+
+/* Background mesh + subtle vignette */
+.bg-mesh {
+  background:
+    radial-gradient(900px 500px at 15% 10%, rgba(34,211,238,0.18), transparent 60%),
+    radial-gradient(800px 520px at 85% 20%, rgba(124,58,237,0.18), transparent 55%),
+    radial-gradient(900px 520px at 55% 90%, rgba(16,185,129,0.10), transparent 60%),
+    linear-gradient(180deg, rgba(6,8,18,1), rgba(6,8,18,1));
+}
+
+.vignette {
+  box-shadow: inset 0 0 120px rgba(0,0,0,0.55);
+}
+
+/* Twinkle particles */
+@keyframes twinkle {
+  0%, 100% { opacity: 0.35; transform: translateY(0px); }
+  50% { opacity: 0.95; transform: translateY(-6px); }
+}
+.twinkle {
+  animation: twinkle 6s ease-in-out infinite;
+}
+
+/* You already reference animate-scan in TopNav */
+.animate-scan { animation: scan 10s linear infinite; }
