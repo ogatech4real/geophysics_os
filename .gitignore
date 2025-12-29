@@ -1,0 +1,14 @@
+node_modules/
+.next/
+dist/
+out/
+.vercel/
+
+__pycache__/
+.venv/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+
+.env.local
+.DS_Store
