@@ -17,13 +17,14 @@ export function CreateProjectForm({ onCreated }: { onCreated: () => void }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name, description }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data?.error?.message ?? data?.error ?? "Failed to create project");
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.error ?? "Failed to create project");
+
       setName("");
       setDescription("");
       onCreated();
     } catch (e: any) {
-      setErr(e.message ?? "Error");
+      setErr(e?.message ?? "Error");
     } finally {
       setBusy(false);
     }
@@ -32,15 +33,16 @@ export function CreateProjectForm({ onCreated }: { onCreated: () => void }) {
   return (
     <div className="rounded-2xl border border-white/10 bg-white/5 p-4">
       <div className="text-sm font-semibold text-white/80">Create project</div>
+
       <div className="mt-3 grid gap-3">
         <input
-          className="w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm outline-none"
+          className="w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm outline-none focus:border-white/20"
           placeholder="Project name"
           value={name}
           onChange={(e) => setName(e.target.value)}
         />
         <textarea
-          className="w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm outline-none"
+          className="w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm outline-none focus:border-white/20"
           placeholder="Description (optional)"
           rows={3}
           value={description}
@@ -53,6 +55,7 @@ export function CreateProjectForm({ onCreated }: { onCreated: () => void }) {
         >
           {busy ? "Creating..." : "Create"}
         </button>
+
         {err ? <div className="text-xs text-red-300/80">{err}</div> : null}
       </div>
     </div>
