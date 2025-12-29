@@ -23,14 +23,20 @@ export default async function RunsPage() {
   const [projects, runs] = await Promise.all([fetchProjects(), fetchRuns()]);
 
   return (
-    <div className="min-h-screen">
+    <div className="min-h-screen bg-mesh vignette">
       <TopNav />
       <main className="mx-auto max-w-6xl px-6 py-10">
-        <h2 className="text-2xl font-semibold">Runs</h2>
-        <p className="mt-2 text-sm text-white/70">
-          Backed by Supabase tables <span className="font-mono text-xs">public.runs</span> and{" "}
-          <span className="font-mono text-xs">public.jobs</span>.
-        </p>
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h2 className="text-2xl font-semibold">Runs</h2>
+            <p className="mt-2 text-sm text-white/70">
+              Runs are workflow executions. They move from queued → running → succeeded/failed and produce artifacts.
+            </p>
+          </div>
+          <div className="text-xs text-white/60">
+            Tip: Queue a run from an existing project.
+          </div>
+        </div>
 
         <RunsClient initialProjects={projects} initialRuns={runs} />
       </main>
