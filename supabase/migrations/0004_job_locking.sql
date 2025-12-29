@@ -1,4 +1,6 @@
--- Atomically lock the next queued job for a worker
+-- 0004_job_locking.sql
+-- Atomically lock one queued job (SKIP LOCKED) for a worker.
+
 create or replace function public.lock_next_job(worker_id text)
 returns table (
   id uuid,
@@ -21,10 +23,9 @@ begin
   set status = 'running',
       locked_at = now(),
       locked_by = worker_id,
-      attempts = attempts + 1
+      attempts = j.attempts + 1
   from cte
   where j.id = cte.id
   returning j.id, j.run_id, j.payload;
-
 end;
 $$;
