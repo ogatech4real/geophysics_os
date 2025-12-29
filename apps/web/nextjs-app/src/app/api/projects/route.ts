@@ -15,7 +15,15 @@ export async function POST(req: Request) {
   const parsed = ProjectCreateSchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
 
-  const { data, error } = await supabase.from("projects").insert(parsed.data).select("*").single();
+  const { data: ws, error: wsErr } = await supabase.rpc("current_workspace_id");
+  if (wsErr) return NextResponse.json({ error: wsErr.message }, { status: 500 });
+
+  const { data, error } = await supabase
+    .from("projects")
+    .insert({ ...parsed.data, workspace_id: ws })
+    .select("*")
+    .single();
+
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json(data, { status: 201 });
 }

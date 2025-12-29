@@ -44,3 +44,7 @@ npm run dev
 
 ## Vercel
 This repo includes `vercel.json` pointing Vercel to `apps/web/nextjs-app`.
+
+
+## Tenant model
+Configured for **single-tenant** (one workspace). Timestamp: 2025-12-29T07:19:04Z

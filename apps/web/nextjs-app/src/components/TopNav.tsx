@@ -27,6 +27,7 @@ export function TopNav() {
         <div className="flex items-center gap-3 text-sm">
           <Link href="/projects" className="text-white/70 hover:text-white">Projects</Link>
           <Link href="/runs" className="text-white/70 hover:text-white">Runs</Link>
+          <Link href="/login" className="text-white/70 hover:text-white">Login</Link>
           <a href="/api/health" className="text-white/70 hover:text-white">API Health</a>
         </div>
       </div>
