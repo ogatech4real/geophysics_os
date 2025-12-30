@@ -1,5 +1,6 @@
 import { TopNav } from "@/components/TopNav";
 import { NeonCard } from "@/components/NeonCard";
+import { ArtifactPreview } from "@/components/artifacts/ArtifactPreview";
 
 function baseUrl() {
   return process.env.NEXT_PUBLIC_VERCEL_URL
@@ -40,6 +41,8 @@ export default async function ArtifactPage({ params }: { params: { id: string } 
             <div className="text-xs text-white/60">ID: {a.id}</div>
             <div className="mt-2 text-sm text-white/70">Type: {a.type}</div>
             <div className="mt-2 text-xs text-white/60 break-all">URI: {a.uri}</div>
+            <div className="mt-2 text-xs text-white/60 break-all">Bucket: {a.bucket ?? "—"}</div>
+            <div className="mt-1 text-xs text-white/60 break-all">Path: {a.path ?? "—"}</div>
           </NeonCard>
 
           <NeonCard title="JSON metadata">
@@ -50,11 +53,11 @@ export default async function ArtifactPage({ params }: { params: { id: string } 
         </div>
 
         <div className="mt-6">
-          <NeonCard title="Next">
-            <p className="text-sm text-white/70">
-              When artifacts move into Supabase Storage, this page will render previews (image/json/pdf) using signed URLs.
-            </p>
-          </NeonCard>
+          <ArtifactPreview artifact={a} />
+        </div>
+
+        <div className="mt-6">
+          <ArtifactPreview artifact={a} />          
         </div>
       </main>
     </div>
