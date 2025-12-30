@@ -28,7 +28,7 @@ export default async function ProjectsPage() {
             </p>
           </div>
           <div className="text-xs text-white/60">
-            Tip: First time here? Create a project, then queue a run.
+            Tip: Create a project to start an investigation workflow.
           </div>
         </div>
 
