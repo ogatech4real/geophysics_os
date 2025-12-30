@@ -48,6 +48,10 @@ export default async function RunDetailsPage({ params }: { params: { id: string 
             {run.config_hash ? <div className="mt-2 text-xs text-white/60">Config hash: {run.config_hash}</div> : null}
           </NeonCard>
 
+        <div className="mt-6">
+          <RunActionsClient runId={run.id} artifacts={artifacts ?? []} />
+        </div>
+        
           <NeonCard title="Config">
             <pre className="max-h-72 overflow-auto rounded-xl border border-white/10 bg-black/20 p-3 text-xs text-white/70">
 {JSON.stringify(run.config ?? {}, null, 2)}
