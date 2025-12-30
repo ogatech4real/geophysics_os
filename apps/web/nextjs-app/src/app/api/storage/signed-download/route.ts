@@ -10,10 +10,11 @@ export async function POST(req: Request) {
   const body = await req.json().catch(() => ({}));
   const bucket = body.bucket as string;
   const path = body.path as string;
-  const expiresIn = Number(body.expiresIn ?? 60); // seconds
+  const expiresIn = Number(body.expiresIn ?? 60);
 
   if (!bucket || !path) return NextResponse.json({ error: "bucket and path are required" }, { status: 400 });
 
+  // enforce user prefix
   const uidPrefix = authData.user.id + "/";
   if (!path.startsWith(uidPrefix)) return NextResponse.json({ error: "Invalid path prefix" }, { status: 400 });
 
