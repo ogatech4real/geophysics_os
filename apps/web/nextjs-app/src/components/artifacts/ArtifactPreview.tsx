@@ -17,7 +17,13 @@ function guessKind(a: Artifact) {
   const p = (a?.path || "").toLowerCase();
 
   if (ct.includes("application/pdf") || p.endsWith(".pdf")) return "pdf";
-  if (ct.includes("image/") || p.endsWith(".png") || p.endsWith(".jpg") || p.endsWith(".jpeg") || p.endsWith(".webp"))
+  if (
+    ct.includes("image/") ||
+    p.endsWith(".png") ||
+    p.endsWith(".jpg") ||
+    p.endsWith(".jpeg") ||
+    p.endsWith(".webp")
+  )
     return "image";
   if (ct.includes("application/json") || p.endsWith(".json")) return "json";
   return "unknown";
@@ -42,7 +48,7 @@ export function ArtifactPreview({ artifact }: { artifact: Artifact }) {
       setSignedUrl(null);
       setJsonText(null);
 
-      if (!path) return; // artifact not yet stored in Storage
+      if (!path) return;
 
       setBusy(true);
       try {
@@ -51,15 +57,17 @@ export function ArtifactPreview({ artifact }: { artifact: Artifact }) {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ bucket, path, expiresIn: 120 }),
         });
+
         const data = await res.json().catch(() => null);
         if (!res.ok) throw new Error(data?.error || "Failed to create signed URL");
 
-        if (cancelled) return;
         const url = data?.signedUrl || data?.signedURL || data?.url || null;
-        // Supabase returns { signedUrl: "..." } in most cases; handle variations defensively.
+        if (!url) throw new Error("Signed URL missing in response");
+
+        if (cancelled) return;
         setSignedUrl(url);
 
-        if (kind === "json" && url) {
+        if (kind === "json") {
           const r2 = await fetch(url);
           const txt = await r2.text();
           if (!cancelled) setJsonText(txt);
@@ -73,14 +81,9 @@ export function ArtifactPreview({ artifact }: { artifact: Artifact }) {
 
     run();
     return () => {
-      cancelled = True as any; // TS-safe hack avoided? We'll do correct:
+      cancelled = true;
     };
   }, [bucket, path, kind]);
-
-  // Fix the cleanup flag properly (TS)
-  useEffect(() => {
-    return () => {};
-  }, []);
 
   if (!path) {
     return (
@@ -95,9 +98,7 @@ export function ArtifactPreview({ artifact }: { artifact: Artifact }) {
   return (
     <NeonCard title="Preview" className="overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="text-xs text-white/60">
-          {busy ? "Generating signed URL…" : signedUrl ? "Signed URL ready" : "—"}
-        </div>
+        <div className="text-xs text-white/60">{busy ? "Generating signed URL…" : signedUrl ? "Ready" : "—"}</div>
 
         {signedUrl ? (
           <div className="flex items-center gap-3 text-xs">
