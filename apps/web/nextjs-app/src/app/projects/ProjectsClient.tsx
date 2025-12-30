@@ -5,5 +5,12 @@ import { CreateProjectForm } from "@/components/CreateProjectForm";
 
 export function ProjectsClient() {
   const router = useRouter();
-  return <CreateProjectForm onCreated={() => router.refresh()} />;
+
+  return (
+    <CreateProjectForm
+      onCreated={(project) => {
+        router.push(`/projects/${project.id}`);
+      }}
+    />
+  );
 }
