@@ -13,7 +13,24 @@ async function fetchProject(projectId: string) {
   return (projects || []).find((p: any) => p.id === projectId) ?? null;
 }
 
-export defaulti: any) });
+export default async function ProjectPage({
+  params,
+}: {
+  params: { id: string };
+}) {
+  const p = await fetchProject(params.id);
+  if (!p) {
+    return (
+      <div className="min-h-screen bg-mesh vignette">
+        <TopNav />
+        <main className="mx-auto max-w-6xl px-6 py-10">
+          <NeonCard title="Project not found">
+            <p className="text-sm text-white/70">This project does not exist or you do not have access.</p>
+          </NeonCard>
+        </main>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-mesh vignette">
