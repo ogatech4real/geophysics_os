@@ -2,7 +2,9 @@
 
 import { useState } from "react";
 
-export function CreateProjectForm({ onCreated }: { onCreated: () => void }) {
+type Project = { id: string; name: string; description?: string | null };
+
+export function CreateProjectForm({ onCreated }: { onCreated: (project: Project) => void }) {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [busy, setBusy] = useState(false);
@@ -22,7 +24,9 @@ export function CreateProjectForm({ onCreated }: { onCreated: () => void }) {
 
       setName("");
       setDescription("");
-      onCreated();
+
+      // ✅ redirect needs the created id
+      onCreated(data as Project);
     } catch (e: any) {
       setErr(e?.message ?? "Error");
     } finally {
