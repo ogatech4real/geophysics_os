@@ -1,27 +1,30 @@
 import { NextResponse } from "next/server";
 import { supabaseServer } from "@/lib/supabase/server";
 
-export async function GET(req: Request) {
+export async function POST(req: Request) {
   const supabase = supabaseServer();
-  const { data: auth } = await supabase.auth.getUser();
-  if (!auth?.user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const url = new URL(req.url);
-  const run_id = url.searchParams.get("run_id");
-  if (!run_id) return NextResponse.json({ error: "Missing run_id" }, { status: 400 });
+  const { data: authData, error: authErr } = await supabase.auth.getUser();
+  if (authErr || !authData.user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const { data: artifact } = await supabase
-    .from("artifacts")
-    .select("*")
-    .eq("run_id", run_id)
-    .eq("type", "results_zip")
-    .single();
+  const body = await req.json().catch(() => ({}));
+  const run_id = String(body.run_id || "");
+  if (!run_id) return NextResponse.json({ error: "run_id is required" }, { status: 400 });
 
-  if (!artifact) return NextResponse.json({ error: "No ZIP available" }, { status: 404 });
+  // Convention: worker writes zip here
+  const bucket = "artifacts";
+  const path = `${authData.user.id}/${run_id}/bundle/results.zip`;
 
-  const { data } = await supabase.storage
-    .from(artifact.bucket)
-    .createSignedUrl(artifact.path, 60);
+  // Optional: ensure file exists by checking artifacts table or storage list.
+  // For now, just sign; if missing, Supabase will error.
+  const { data, error } = await supabase.storage.from(bucket).createSignedUrl(path, 120);
 
-  return NextResponse.json({ url: data?.signedUrl });
+  if (error) {
+    return NextResponse.json(
+      { error: `Zip not available yet. Ensure worker generated ${bucket}/${path}. ${error.message}` },
+      { status: 400 }
+    );
+  }
+
+  return NextResponse.json({ signedUrl: data.signedUrl });
 }
