@@ -27,9 +27,10 @@ export async function middleware(req: NextRequest) {
 
   const path = req.nextUrl.pathname;
 
-  if (!user && (path.startsWith("/projects") || path.startsWith("/runs"))) {
+  if (!user && (path.startsWith("/projects") || path.startsWith("/runs") || path.startsWith("/datasets"))) {
     const url = req.nextUrl.clone();
     url.pathname = "/login";
+    url.searchParams.set("intent", "login");
     return NextResponse.redirect(url);
   }
 
@@ -37,5 +38,5 @@ export async function middleware(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/projects/:path*", "/runs/:path*"],
+  matcher: ["/projects/:path*", "/runs/:path*", "/datasets/:path*"],
 };
