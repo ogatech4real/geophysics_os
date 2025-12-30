@@ -132,6 +132,11 @@ export function RunsClient({
                     {r.project_id}
                   </a>
                 </div>
+                <div className="mt-4 text-xs text-white/60">
+                  <a className="underline hover:text-white" href={`/runs/${r.id}`}>
+                     Open details
+                     </a>
+                </div>
               ) : null}
             </NeonCard>
           ))
