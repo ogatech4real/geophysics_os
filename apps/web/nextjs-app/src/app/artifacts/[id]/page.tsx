@@ -47,17 +47,13 @@ export default async function ArtifactPage({ params }: { params: { id: string } 
 
           <NeonCard title="JSON metadata">
             <pre className="max-h-80 overflow-auto rounded-xl border border-white/10 bg-black/20 p-3 text-xs text-white/70">
-{JSON.stringify(a.metadata ?? {}, null, 2)}
+              {JSON.stringify(a.metadata ?? {}, null, 2)}
             </pre>
           </NeonCard>
         </div>
 
         <div className="mt-6">
           <ArtifactPreview artifact={a} />
-        </div>
-
-        <div className="mt-6">
-          <ArtifactPreview artifact={a} />          
         </div>
       </main>
     </div>
