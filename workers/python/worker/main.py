@@ -3,13 +3,16 @@ import time
 import json
 import uuid
 import requests
+import hashlib
+from datetime import datetime, timezone
 
-SUPABASE_URL = os.environ["SUPABASE_URL"]
+SUPABASE_URL = os.environ["SUPABASE_URL"].rstrip("/")
 SERVICE_ROLE_KEY = os.environ["SUPABASE_SERVICE_ROLE_KEY"]
 WORKER_ID = os.environ.get("WORKER_ID", f"worker-{uuid.uuid4()}")
 
 REST = f"{SUPABASE_URL}/rest/v1"
 RPC = f"{SUPABASE_URL}/rest/v1/rpc"
+STORAGE = f"{SUPABASE_URL}/storage/v1"
 
 HEADERS = {
     "apikey": SERVICE_ROLE_KEY,
@@ -19,13 +22,17 @@ HEADERS = {
 }
 
 def rpc_lock_next_job():
-    r = requests.post(f"{RPC}/lock_next_job", headers=HEADERS, data=json.dumps({"worker_id": WORKER_ID}), timeout=30)
+    r = requests.post(
+        f"{RPC}/lock_next_job",
+        headers=HEADERS,
+        data=json.dumps({"worker_id": WORKER_ID}),
+        timeout=30,
+    )
     r.raise_for_status()
     rows = r.json()
     return rows[0] if rows else None
 
 def patch(table, match, payload):
-    # match: dict of column->value
     params = "&".join([f"{k}=eq.{v}" for k, v in match.items()])
     r = requests.patch(f"{REST}/{table}?{params}", headers=HEADERS, data=json.dumps(payload), timeout=30)
     r.raise_for_status()
@@ -35,6 +42,49 @@ def insert(table, payload):
     r = requests.post(f"{REST}/{table}", headers=HEADERS, data=json.dumps(payload), timeout=30)
     r.raise_for_status()
     return r.json()
+
+def select_one(table, filters, columns="*"):
+    params = "&".join([f"{k}=eq.{v}" for k, v in filters.items()])
+    r = requests.get(f"{REST}/{table}?select={columns}&{params}&limit=1", headers=HEADERS, timeout=30)
+    r.raise_for_status()
+    rows = r.json()
+    return rows[0] if rows else None
+
+def sha256_bytes(b: bytes) -> str:
+    return hashlib.sha256(b).hexdigest()
+
+def storage_upload(bucket: str, path: str, content: bytes, content_type: str = "application/json") -> None:
+    # PUT object to Storage
+    # Endpoint: /storage/v1/object/<bucket>/<path>
+    url = f"{STORAGE}/object/{bucket}/{path}"
+    headers = {
+        "apikey": SERVICE_ROLE_KEY,
+        "Authorization": f"Bearer {SERVICE_ROLE_KEY}",
+        "Content-Type": content_type,
+        "x-upsert": "true",
+    }
+    r = requests.post(url, headers=headers, data=content, timeout=60)
+    # Supabase Storage accepts POST for object upload; some setups accept PUT as well.
+    # If your project requires PUT, swap to requests.put.
+    if r.status_code >= 400:
+        # try PUT fallback
+        r2 = requests.put(url, headers=headers, data=content, timeout=60)
+        r2.raise_for_status()
+        return
+    return
+
+def now_iso():
+    return datetime.now(timezone.utc).isoformat()
+
+def create_qc_summary(payload: dict) -> dict:
+    # Minimal deterministic placeholder artifact content
+    return {
+        "type": "qc_summary",
+        "generated_at": now_iso(),
+        "worker_id": WORKER_ID,
+        "payload_preview": payload,
+        "notes": "placeholder QC summary (replace with real QC metrics)",
+    }
 
 def main():
     print(f"[{WORKER_ID}] starting worker loop")
@@ -59,23 +109,58 @@ def main():
             # mark run running
             patch("runs", {"id": run_id}, {"status": "running", "started_at": "now()"})
 
-            # ---- DO WORK (placeholder) ----
-            # create a stub artifact record (URI can be refined to Supabase Storage later)
-            artifact = insert("artifacts", {
-                "run_id": run_id,
-                "type": "qc_summary",
-                "uri": f"inline://qc_summary/{run_id}.json",
-                "metadata": {
-                    "note": "placeholder artifact from worker",
-                    "payload_preview": payload,
-                }
-            })[0]
+            # identify who owns this run (for storage path prefix)
+            run_row = select_one("runs", {"id": run_id}, columns="id,created_by,workflow_name,config_hash")
+            if not run_row or not run_row.get("created_by"):
+                raise RuntimeError("Run missing created_by; cannot scope storage path safely")
+
+            user_id = run_row["created_by"]
+
+            # ---- DO WORK (placeholder QC artifact) ----
+            qc = create_qc_summary(payload)
+            qc_bytes = json.dumps(qc, indent=2, sort_keys=True).encode("utf-8")
+            content_hash = sha256_bytes(qc_bytes)
+
+            bucket = "artifacts"
+            artifact_type = "qc_summary"
+            filename = f"{artifact_type}.json"
+            path = f"{user_id}/{run_id}/{artifact_type}/{filename}"
+
+            # Idempotency: if same content already registered for this run+type, skip
+            existing = select_one(
+                "artifacts",
+                {"run_id": run_id, "type": artifact_type, "content_sha256": content_hash},
+                columns="id,bucket,path",
+            )
+
+            if not existing:
+                # upload to Storage (upsert safe)
+                storage_upload(bucket=bucket, path=path, content=qc_bytes, content_type="application/json")
+
+                # record artifact row
+                artifact = insert("artifacts", {
+                    "run_id": run_id,
+                    "type": artifact_type,
+                    "uri": f"supabase://{bucket}/{path}",
+                    "bucket": bucket,
+                    "path": path,
+                    "content_sha256": content_hash,
+                    "metadata": {
+                        "content_type": "application/json",
+                        "bytes": len(qc_bytes),
+                        "workflow_name": run_row.get("workflow_name"),
+                        "config_hash": run_row.get("config_hash"),
+                    },
+                })[0]
+                artifact_id = artifact.get("id")
+            else:
+                artifact_id = existing.get("id")
 
             # mark job + run succeeded
             patch("jobs", {"id": job_id}, {"status": "succeeded", "last_error": None})
             patch("runs", {"id": run_id}, {"status": "succeeded", "finished_at": "now()"})
 
-            print(f"[{WORKER_ID}] completed job={job_id} run={run_id} artifact={artifact.get('id')}")
+            print(f"[{WORKER_ID}] completed job={job_id} run={run_id} artifact={artifact_id}")
 
         except Exception as e:
             err = str(e)
