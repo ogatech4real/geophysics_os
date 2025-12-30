@@ -126,18 +126,26 @@ export function RunsClient({
               <div className="mt-1 text-xs text-white/60">Created: {r.created_at}</div>
 
               {r.project_id ? (
-                <div className="mt-4 text-xs text-white/60">
-                  Project:{" "}
-                  <a className="underline hover:text-white" href={`/projects`}>
-                    {r.project_id}
-                  </a>
-                </div>
+                <>
+                  <div className="mt-4 text-xs text-white/60">
+                    Project:{" "}
+                    <a className="underline hover:text-white" href={`/projects`}>
+                      {r.project_id}
+                    </a>
+                  </div>
+                  <div className="mt-4 text-xs text-white/60">
+                    <a className="underline hover:text-white" href={`/runs/${r.id}`}>
+                      Open details
+                    </a>
+                  </div>
+                </>
+              ) : (
                 <div className="mt-4 text-xs text-white/60">
                   <a className="underline hover:text-white" href={`/runs/${r.id}`}>
-                     Open details
-                     </a>
+                    Open details
+                  </a>
                 </div>
-              ) : null}
+              )}
             </NeonCard>
           ))
         )}
