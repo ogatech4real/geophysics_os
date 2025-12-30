@@ -51,7 +51,7 @@ export default async function ProjectsPage() {
                 <div className="mt-4">
                   <a
                     className="text-xs text-white/75 underline hover:text-white"
-                    href={`/runs?project=${p.id}`}
+                    href={`/projects/${p.id}`}
                   >
                     View runs for this project
                   </a>
