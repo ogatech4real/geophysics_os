@@ -139,6 +139,8 @@ def main():
 
                 # record artifact row
                 artifact = insert("artifacts", {
+                    "workspace_id": run_row["workspace_id"],
+                    "created_by": run_row["created_by"],
                     "run_id": run_id,
                     "type": artifact_type,
                     "uri": f"supabase://{bucket}/{path}",
