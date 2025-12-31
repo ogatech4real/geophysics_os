@@ -28,10 +28,18 @@ export async function POST(req: Request) {
   const project_id = body.project_id ?? null;
   const workflow_name = body.workflow_name ?? "unknown";
   const config = body.config ?? {};
-  const config_hash = "placeholder-hash";
+  
+  // Compute deterministic config hash
+  const { hashConfig } = await import("@/lib/utils/hashing");
+  const config_hash = hashConfig(config);
 
   const { data: ws, error: wsErr } = await supabase.rpc("current_workspace_id");
   if (wsErr) return NextResponse.json({ error: wsErr.message }, { status: 500 });
+
+  // Get workflow version from registry
+  const { Workflows } = await import("@/lib/workflows/registry");
+  const workflow = Workflows.find((w) => w.name === workflow_name);
+  const workflow_version = workflow ? `${workflow.name}@${workflow.version}` : `${workflow_name}@0.1.0`;
 
   const { data: run, error: runErr } = await supabase
     .from("runs")
@@ -40,6 +48,7 @@ export async function POST(req: Request) {
       created_by: authData.user.id,
       project_id,
       workflow_name,
+      workflow_version,
       config,
       config_hash,
       status: "queued",

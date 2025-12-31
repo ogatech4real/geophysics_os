@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { supabaseServer } from "@/lib/supabase/server";
+import { InterpretationOutputSchema, InterpretationArtifactSchema } from "@/lib/contracts";
+import { z } from "zod";
 
 export async function POST(req: Request) {
   const supabase = supabaseServer();
@@ -34,52 +36,138 @@ export async function POST(req: Request) {
   const qcText = await fetch(signed.signedUrl).then((r) => r.text());
   const qcJson = safeJson(qcText);
 
-  const prompt = buildPrompt(run, qcJson);
+  // Compute QC artifact hash for provenance
+  const qcHash = await computeArtifactHash(qc.bucket, qc.path, supabase);
+  
+  // Build prompt with versioning
+  const promptVersion = "1.0.0";  // Increment when prompt template changes
+  const modelId = "gpt-4o-mini";  // Exact model identifier
+  const prompt = buildPrompt(run, qcJson, promptVersion);
 
-  const llmJson = await callOpenAIJson(apiKey, prompt);
-
-  const out = {
-    type: "interpretation",
-    generated_at: new Date().toISOString(),
-    run_id,
-    source_qc_artifact_id: qc.id,
-    interpretation: llmJson,
-  };
-
-  const bytes = new TextEncoder().encode(JSON.stringify(out, null, 2));
-  const bucket = "artifacts";
-  const path = `${authData.user.id}/${run_id}/interpretation/interpretation.json`;
-
-  const up = await supabase.storage.from(bucket).upload(path, bytes, {
-    upsert: true,
-    contentType: "application/json",
-  });
-  if (up.error) return NextResponse.json({ error: up.error.message }, { status: 500 });
-
-  const { data: inserted, error: insErr } = await supabase
-    .from("artifacts")
-    .insert({
+  let llmJson;
+  try {
+    llmJson = await callOpenAIJson(apiKey, prompt, modelId);
+    
+    // Validate interpretation output schema
+    const validatedInterpretation = InterpretationOutputSchema.parse(llmJson);
+    
+    // Create full artifact with versioning
+    const out = {
+      type: "interpretation" as const,
+      generated_at: new Date().toISOString(),
       run_id,
-      type: "interpretation",
-      uri: `supabase://${bucket}/${path}`,
-      bucket,
-      path,
-      metadata: { content_type: "application/json", bytes: bytes.length, source_qc_artifact_id: qc.id },
-    })
-    .select("*")
-    .single();
+      source_qc_artifact_id: qc.id,
+      interpretation: validatedInterpretation,
+      prompt_version: promptVersion,
+      model_id: modelId,
+      input_artifact_sha256: qcHash,
+      workflow_name: run.workflow_name || undefined,
+      workflow_version: run.workflow_version || undefined,
+      engine_version: run.engine_version || undefined,
+    };
+    
+    // Validate full artifact schema
+    const validatedArtifact = InterpretationArtifactSchema.parse(out);
+    
+    const bytes = new TextEncoder().encode(JSON.stringify(validatedArtifact, null, 2));
+    const bucket = "artifacts";
+    const path = `${authData.user.id}/${run_id}/interpretation/interpretation.json`;
 
-  if (insErr) return NextResponse.json({ error: insErr.message }, { status: 500 });
+    const up = await supabase.storage.from(bucket).upload(path, bytes, {
+      upsert: true,
+      contentType: "application/json",
+    });
+    if (up.error) return NextResponse.json({ error: up.error.message }, { status: 500 });
 
-  return NextResponse.json({ interpretation_artifact: inserted }, { status: 201 });
+    const { data: inserted, error: insErr } = await supabase
+      .from("artifacts")
+      .insert({
+        run_id,
+        type: "interpretation",
+        uri: `supabase://${bucket}/${path}`,
+        bucket,
+        path,
+        metadata: { 
+          content_type: "application/json", 
+          bytes: bytes.length, 
+          source_qc_artifact_id: qc.id,
+          prompt_version: promptVersion,
+          model_id: modelId,
+          input_artifact_sha256: qcHash,
+        },
+      })
+      .select("*")
+      .single();
+
+    if (insErr) return NextResponse.json({ error: insErr.message }, { status: 500 });
+
+    return NextResponse.json({ interpretation_artifact: inserted }, { status: 201 });
+    
+  } catch (error) {
+    // Schema validation failed or OpenAI call failed
+    if (error instanceof z.ZodError) {
+      // Store interpretation_error artifact
+      const errorArtifact = {
+        type: "interpretation_error",
+        generated_at: new Date().toISOString(),
+        run_id,
+        source_qc_artifact_id: qc.id,
+        error: {
+          type: "schema_validation_error",
+          message: "Interpretation output did not match expected schema",
+          details: error.errors,
+        },
+        prompt_version: promptVersion,
+        model_id: modelId,
+        input_artifact_sha256: qcHash,
+      };
+      
+      const errorBytes = new TextEncoder().encode(JSON.stringify(errorArtifact, null, 2));
+      const errorPath = `${authData.user.id}/${run_id}/interpretation/interpretation_error.json`;
+      
+      await supabase.storage.from("artifacts").upload(errorPath, errorBytes, {
+        upsert: true,
+        contentType: "application/json",
+      });
+      
+      return NextResponse.json(
+        { error: "Interpretation schema validation failed", details: error.errors },
+        { status: 400 }
+      );
+    }
+    
+    // Other errors (OpenAI API failure, etc.)
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : "Interpretation generation failed" },
+      { status: 500 }
+    );
+  }
+
+}
+
+async function computeArtifactHash(bucket: string, path: string, supabase: any): Promise<string> {
+  try {
+    const { data, error } = await supabase.storage.from(bucket).download(path);
+    if (error || !data) return "";
+    
+    const arrayBuffer = await data.arrayBuffer();
+    const buffer = Buffer.from(arrayBuffer);
+    const crypto = await import("crypto");
+    return crypto.createHash("sha256").update(buffer).digest("hex");
+  } catch {
+    return "";
+  }
 }
 
 function safeJson(txt: string) {
   try { return JSON.parse(txt); } catch { return { raw: txt }; }
 }
 
-function buildPrompt(run: any, qc: any) {
-  return `
+function buildPrompt(run: any, qc: any, promptVersion: string) {
+  // Deterministic prompt template (versioned)
+  // Increment promptVersion when template changes
+  if (promptVersion === "1.0.0") {
+    return `
 You are a geophysics QA/QC and interpretation assistant.
 
 Workflow: ${run.workflow_name}
@@ -89,16 +177,20 @@ QC summary JSON:
 ${JSON.stringify(qc, null, 2)}
 
 Return ONLY valid JSON with keys:
-- summary: string
-- key_findings: string[]
-- qc_flags: string[]
-- recommended_next_steps: string[]
+- summary: string (brief interpretation summary)
+- key_findings: string[] (list of key findings from QC)
+- qc_flags: string[] (list of QC flags/issues identified)
+- recommended_next_steps: string[] (actionable recommendations)
 
 Do not invent metrics. Base claims only on the QC summary.
 `.trim();
+  }
+  
+  // Future versions can have different templates
+  throw new Error(`Unknown prompt version: ${promptVersion}`);
 }
 
-async function callOpenAIJson(apiKey: string, prompt: string) {
+async function callOpenAIJson(apiKey: string, prompt: string, modelId: string) {
   const r = await fetch("https://api.openai.com/v1/chat/completions", {
     method: "POST",
     headers: {
@@ -106,18 +198,30 @@ async function callOpenAIJson(apiKey: string, prompt: string) {
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      model: "gpt-4o-mini",
+      model: modelId,  // Use exact model ID for reproducibility
       messages: [
         { role: "system", content: "Return ONLY JSON. No markdown." },
         { role: "user", content: prompt },
       ],
       response_format: { type: "json_object" },
-      temperature: 0.2,
+      temperature: 0.2,  // Low temperature for deterministic outputs
     }),
   });
 
-  if (!r.ok) throw new Error(await r.text());
+  if (!r.ok) {
+    const errorText = await r.text();
+    throw new Error(`OpenAI API error: ${errorText}`);
+  }
+  
   const data = await r.json();
   const content = data?.choices?.[0]?.message?.content;
-  return JSON.parse(content);
+  if (!content) {
+    throw new Error("Empty response from OpenAI");
+  }
+  
+  try {
+    return JSON.parse(content);
+  } catch (parseError) {
+    throw new Error(`Failed to parse OpenAI response as JSON: ${parseError}`);
+  }
 }
