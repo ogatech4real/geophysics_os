@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { CreateRunForm } from "@/components/CreateRunForm";
-import { NeonCard } from "@/components/NeonCard";
+import { ScientificCard } from "@/components/ScientificCard";
+import { StatusBadge } from "@/components/StatusBadge";
 
 type Project = { id: string; name: string };
 type Run = {
@@ -14,23 +15,6 @@ type Run = {
   created_at: string;
 };
 
-function StatusPill({ status }: { status: string }) {
-  const s = (status || "").toLowerCase();
-  const cls =
-    s === "succeeded"
-      ? "bg-emerald-500/15 text-emerald-200 border-emerald-400/20"
-      : s === "failed"
-      ? "bg-red-500/15 text-red-200 border-red-400/20"
-      : s === "running"
-      ? "bg-sky-500/15 text-sky-200 border-sky-400/20"
-      : "bg-white/10 text-white/70 border-white/10";
-
-  return (
-    <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs ${cls}`}>
-      {status}
-    </span>
-  );
-}
 
 export function RunsClient({
   initialProjects,
@@ -76,16 +60,16 @@ export function RunsClient({
     <>
       <div className="mt-6 grid gap-6 md:grid-cols-2">
         {!hasProjects ? (
-          <NeonCard title="Create a project first">
+          <ScientificCard title="Create a project first" variant="subtle">
             <p className="text-sm text-white/70">
               Runs are attached to a project. Go to <span className="font-mono text-xs">/projects</span> and create one.
             </p>
-          </NeonCard>
+          </ScientificCard>
         ) : (
           <CreateRunForm projects={initialProjects} onCreated={() => router.refresh()} />
         )}
 
-        <NeonCard title="Controls">
+        <ScientificCard title="Controls" variant="subtle">
           <div className="text-sm text-white/70">
             <button
               onClick={refreshRuns}
@@ -106,47 +90,47 @@ export function RunsClient({
               </div>
             ) : null}
           </div>
-        </NeonCard>
+        </ScientificCard>
       </div>
 
       <div className="mt-6 grid gap-6 md:grid-cols-2">
         {visibleRuns.length === 0 ? (
-          <NeonCard title={projectFilter ? "No runs for this project yet" : "No runs yet"}>
+          <ScientificCard
+            title={projectFilter ? "No runs for this project yet" : "No runs yet"}
+            variant="subtle"
+            className="md:col-span-2"
+          >
             <p className="text-sm text-white/70">
               {projectFilter ? "Queue a run for this project above." : "Queue a run above."}
             </p>
-          </NeonCard>
+          </ScientificCard>
         ) : (
           visibleRuns.map((r) => (
-            <NeonCard key={r.id} title={r.workflow_name}>
-              <div className="text-xs text-white/60">Run: {r.id}</div>
-              <div className="mt-2 flex items-center gap-2 text-sm text-white/70">
-                Status: <StatusPill status={r.status} />
-              </div>
-              <div className="mt-1 text-xs text-white/60">Created: {r.created_at}</div>
-
-              {r.project_id ? (
-                <>
-                  <div className="mt-4 text-xs text-white/60">
-                    Project:{" "}
-                    <a className="underline hover:text-white" href={`/projects`}>
-                      {r.project_id}
-                    </a>
-                  </div>
-                  <div className="mt-4 text-xs text-white/60">
-                    <a className="underline hover:text-white" href={`/runs/${r.id}`}>
-                      Open details
-                    </a>
-                  </div>
-                </>
-              ) : (
-                <div className="mt-4 text-xs text-white/60">
-                  <a className="underline hover:text-white" href={`/runs/${r.id}`}>
-                    Open details
+            <ScientificCard key={r.id} title={r.workflow_name}>
+              <div className="space-y-3">
+                <div className="text-xs text-white/50 font-mono">Run: {r.id.slice(0, 8)}...</div>
+                <div className="flex items-center gap-2">
+                  <span className="text-sm text-white/60">Status:</span>
+                  <StatusBadge status={r.status as any} showPulse={r.status === "running"} />
+                </div>
+                <div className="text-xs text-white/60">
+                  Created: {new Date(r.created_at).toLocaleString()}
+                </div>
+                <div className="pt-2 border-t border-white/10 flex items-center justify-between">
+                  {r.project_id && (
+                    <span className="text-xs text-white/50 font-mono">
+                      Project: {r.project_id.slice(0, 8)}...
+                    </span>
+                  )}
+                  <a
+                    className="text-xs text-cyan-400/90 hover:text-cyan-300 underline"
+                    href={`/runs/${r.id}`}
+                  >
+                    View details →
                   </a>
                 </div>
-              )}
-            </NeonCard>
+              </div>
+            </ScientificCard>
           ))
         )}
       </div>

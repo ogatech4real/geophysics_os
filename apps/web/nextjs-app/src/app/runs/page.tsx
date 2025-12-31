@@ -1,5 +1,7 @@
 import { TopNav } from "@/components/TopNav";
 import { RunsClient } from "./RunsClient";
+import { GridField } from "@/components/GridField";
+import { motion } from "framer-motion";
 
 function baseUrl() {
   return process.env.NEXT_PUBLIC_VERCEL_URL
@@ -23,20 +25,28 @@ export default async function RunsPage() {
   const [projects, runs] = await Promise.all([fetchProjects(), fetchRuns()]);
 
   return (
-    <div className="min-h-screen bg-mesh vignette">
+    <div className="min-h-screen bg-mesh vignette relative overflow-hidden">
       <TopNav />
-      <main className="mx-auto max-w-6xl px-6 py-10">
-        <div className="flex flex-wrap items-end justify-between gap-4">
+      <GridField density="low" animated={false} />
+      
+      <main className="relative mx-auto max-w-6xl px-6 py-10">
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.5 }}
+          className="flex flex-wrap items-end justify-between gap-4 mb-8"
+        >
           <div>
-            <h2 className="text-2xl font-semibold">Runs</h2>
-            <p className="mt-2 text-sm text-white/70">
-              Runs are workflow executions. They move from queued → running → succeeded/failed and produce artifacts.
+            <h1 className="text-3xl font-bold text-white/95 mb-2">Runs</h1>
+            <p className="text-base text-white/70 leading-relaxed max-w-2xl">
+              Runs are workflow executions that transform datasets into scientific outputs. 
+              Each run represents a single computational workflow: QC, inversion, interpretation, 
+              or data processing. Runs move through states: <span className="text-amber-400/80">queued</span> → 
+              <span className="text-cyan-400/80"> running</span> → <span className="text-emerald-400/80">succeeded</span> or 
+              <span className="text-red-400/80"> failed</span>.
             </p>
           </div>
-          <div className="text-xs text-white/60">
-            Tip: Queue a run from an existing project.
-          </div>
-        </div>
+        </motion.div>
 
         <RunsClient initialProjects={projects} initialRuns={runs} />
       </main>

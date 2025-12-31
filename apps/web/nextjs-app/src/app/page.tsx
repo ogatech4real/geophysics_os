@@ -1,76 +1,255 @@
 import { TopNav } from "@/components/TopNav";
-import { NeonCard } from "@/components/NeonCard";
-import { ValueTabs } from "@/components/ValueTabs";
-import { TwinkleField } from "@/components/TwinkleField";
+import { ScientificCard } from "@/components/ScientificCard";
+import { MethodCard } from "@/components/MethodCard";
+import { WorkflowVisualization } from "@/components/WorkflowVisualization";
+import { WaveformBackground } from "@/components/WaveformBackground";
+import { GridField } from "@/components/GridField";
+import { FlowLines } from "@/components/FlowLines";
+import Link from "next/link";
 
 export default function HomePage() {
   return (
-    <div className="min-h-screen bg-mesh vignette">
+    <div className="min-h-screen bg-mesh vignette relative overflow-hidden">
       <TopNav />
+      
+      {/* Background graphics */}
+      <GridField density="medium" animated={true} />
+      <FlowLines direction="diagonal" count={4} />
+      <div className="absolute inset-0 opacity-30">
+        <WaveformBackground intensity="low" />
+      </div>
 
-      <main className="relative mx-auto max-w-6xl px-6 py-10">
-        <TwinkleField />
-
-        <section className="relative">
-          <div className="max-w-3xl">
-            <h1 className="text-4xl font-semibold tracking-tight">Geophysics OS</h1>
-            <p className="mt-4 text-white/70">
-              A provenance-first platform for geophysical investigations—build projects, run workflows, validate quality,
-              and generate defensible deliverables for industry and reproducible outputs for academia.
+      <main className="relative mx-auto max-w-7xl px-6 py-16">
+        {/* Hero Section */}
+        <section className="relative mb-20">
+          <motion.div
+            initial={{ opacity: 0, y: 30 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
+            className="max-w-4xl"
+          >
+            <h1 className="text-5xl md:text-6xl font-bold tracking-tight text-white/95 mb-6 leading-tight">
+              Geophysical Theory,
+              <br />
+              <span className="text-cyan-400/90">Implemented with Rigor</span>
+            </h1>
+            <p className="text-xl text-white/75 leading-relaxed mb-8 max-w-2xl">
+              Geophysics OS is a computational operating system for geophysical investigations. 
+              It transforms raw field data into reproducible, provenance-complete scientific outputs 
+              through deterministic workflows.
             </p>
-
-            <div className="mt-6 flex flex-wrap gap-3">
-              <a
-                className="rounded-xl border border-white/10 bg-white/10 px-4 py-2 text-sm text-white/90 hover:bg-white/15"
+            <div className="flex flex-wrap gap-4">
+              <Link
                 href="/login?intent=signup"
+                className="group relative rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-6 py-3 text-sm font-medium text-cyan-300/90 hover:bg-cyan-500/15 hover:border-cyan-500/40 transition-all duration-200"
               >
-                Get started
-              </a>
-              <a
-                className="rounded-xl border border-white/10 bg-white/5 px-4 py-2 text-sm text-white/80 hover:bg-white/10"
+                <span className="relative z-10">Start Investigation</span>
+                <motion.div
+                  className="absolute inset-0 rounded-xl bg-cyan-500/20"
+                  initial={{ opacity: 0 }}
+                  whileHover={{ opacity: 1 }}
+                  transition={{ duration: 0.2 }}
+                />
+              </Link>
+              <Link
+                href="/physics"
+                className="rounded-xl border border-white/10 bg-white/5 px-6 py-3 text-sm font-medium text-white/80 hover:bg-white/10 hover:border-white/20 transition-all duration-200"
+              >
+                Explore Physics
+              </Link>
+              <Link
                 href="/projects"
+                className="rounded-xl border border-white/10 bg-white/5 px-6 py-3 text-sm font-medium text-white/80 hover:bg-white/10 hover:border-white/20 transition-all duration-200"
               >
-                Open projects
-              </a>
-              <a
-                className="rounded-xl border border-white/10 bg-white/5 px-4 py-2 text-sm text-white/80 hover:bg-white/10"
-                href="/runs"
-              >
-                View runs
-              </a>
+                View Projects
+              </Link>
             </div>
-
-            <div className="mt-6 text-xs text-white/60">
-              Returning user? Use <span className="text-white/80">Open projects</span>. First time? Use{" "}
-              <span className="text-white/80">Get started</span>.
-            </div>
-          </div>
+          </motion.div>
         </section>
 
-        <section className="mt-10 grid gap-6 md:grid-cols-2">
-          <ValueTabs />
-
-          <NeonCard title="What you get">
-            <ul className="list-disc pl-5 text-sm text-white/70">
-              <li>Project workspace with run history and traceable artifacts</li>
-              <li>QC + inversion workflow execution pipeline (worker-driven)</li>
-              <li>Results linked to configuration, timestamps, and artifact URIs</li>
-              <li>Physics-backed documentation page for methods and equations</li>
-            </ul>
-
-            <div className="mt-4 text-xs text-white/60">
-              This is a production migration path: clarity, reproducibility, and scale-friendly execution.
-            </div>
-          </NeonCard>
+        {/* What is Geophysics OS */}
+        <section className="mb-20">
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.5, delay: 0.2 }}
+          >
+            <h2 className="text-3xl font-bold text-white/90 mb-4">What is Geophysics OS?</h2>
+            <p className="text-lg text-white/70 mb-6 max-w-3xl leading-relaxed">
+              Geophysics OS treats geophysical interpretation as a <strong>model-based inference problem</strong>. 
+              Rather than embedding ad-hoc processing scripts, the platform enforces explicit modeling assumptions 
+              at every stage: from raw data ingestion through quality control, forward modeling, inversion, and 
+              uncertainty quantification.
+            </p>
+            <p className="text-base text-white/65 max-w-3xl leading-relaxed">
+              Every computational action produces immutable artifacts with complete provenance: workflow version, 
+              engine version, configuration hash, and dataset hashes. This enables exact reruns, auditable scientific 
+              workflows, and long-term data stewardship.
+            </p>
+          </motion.div>
         </section>
 
-        <footer className="mt-12 border-t border-white/10 pt-6 text-xs text-white/60">
-          <div className="flex flex-wrap items-center gap-4">
-            <a className="hover:text-white/80" href="/physics">Physics</a>
-            <a className="hover:text-white/80" href="/projects">Projects</a>
-            <a className="hover:text-white/80" href="/runs">Runs</a>
-          </div>
-        </footer>
+        {/* Workflow Overview */}
+        <section className="mb-20">
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.5, delay: 0.3 }}
+          >
+            <h2 className="text-3xl font-bold text-white/90 mb-2">Workflow Structure</h2>
+            <p className="text-base text-white/60 mb-8">
+              From raw data to publication-ready results
+            </p>
+            <WorkflowVisualization />
+          </motion.div>
+        </section>
+
+        {/* Supported Methods */}
+        <section className="mb-20">
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.5, delay: 0.4 }}
+          >
+            <h2 className="text-3xl font-bold text-white/90 mb-2">Supported Geophysical Methods</h2>
+            <p className="text-base text-white/60 mb-8">
+              Reference-grade implementations for ERT/IP; baseline implementations for other methods
+            </p>
+            <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+              <MethodCard
+                method="ERT/IP"
+                fullName="Electrical Resistivity Tomography & Induced Polarization"
+                description="2D DC resistivity forward modeling with FDM. Gauss-Newton inversion with Tikhonov regularization. Reference-grade implementation."
+                status="reference"
+                href="/physics/ert_ip"
+                icon="⚡"
+              />
+              <MethodCard
+                method="Seismic"
+                fullName="Seismic Wave Propagation"
+                description="1D layered travel-time forward model. Baseline implementation for refraction and reflection surveys."
+                status="baseline"
+                href="/physics/seismic"
+                icon="🌊"
+              />
+              <MethodCard
+                method="GPR"
+                fullName="Ground Penetrating Radar"
+                description="1D time-to-depth mapping with reflectivity model. Baseline implementation for radargram generation."
+                status="baseline"
+                href="/physics/gpr"
+                icon="📡"
+              />
+              <MethodCard
+                method="Magnetics"
+                fullName="Magnetic Field Methods"
+                description="2D prism/dipole anomaly forward model. Baseline implementation for total field anomaly computation."
+                status="baseline"
+                href="/physics/magnetics"
+                icon="🧲"
+              />
+              <MethodCard
+                method="Gravity"
+                fullName="Gravity Field Methods"
+                description="2D slab/prism Bouguer anomaly forward model. Baseline implementation for density contrast imaging."
+                status="baseline"
+                href="/physics/gravity"
+                icon="⬇️"
+              />
+              <MethodCard
+                method="EM"
+                fullName="Electromagnetic Methods"
+                description="1D layered apparent conductivity/resistivity forward model. Baseline implementation for frequency-domain EM."
+                status="baseline"
+                href="/physics/em"
+                icon="📶"
+              />
+            </div>
+          </motion.div>
+        </section>
+
+        {/* Reproducibility Emphasis */}
+        <section className="mb-20">
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.5, delay: 0.5 }}
+          >
+            <ScientificCard
+              variant="accent"
+              title="Reproducibility & Scientific Integrity"
+              subtitle="Every result is fully reproducible"
+            >
+              <div className="space-y-4">
+                <p className="text-base text-white/75 leading-relaxed">
+                  Geophysics OS ensures complete reproducibility through deterministic computation and 
+                  comprehensive provenance tracking. Every run is uniquely identified by:
+                </p>
+                <ul className="space-y-2 text-sm text-white/70">
+                  <li className="flex items-start gap-2">
+                    <span className="text-cyan-400/80 mt-0.5">•</span>
+                    <span><strong>Dataset hashes</strong>: Raw and normalized dataset SHA-256 hashes</span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <span className="text-cyan-400/80 mt-0.5">•</span>
+                    <span><strong>Config hash</strong>: Deterministic hash of workflow configuration</span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <span className="text-cyan-400/80 mt-0.5">•</span>
+                    <span><strong>Workflow version</strong>: Exact version of workflow handler</span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <span className="text-cyan-400/80 mt-0.5">•</span>
+                    <span><strong>Engine version</strong>: Physics engine version for forward/inverse models</span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <span className="text-cyan-400/80 mt-0.5">•</span>
+                    <span><strong>Artifact hashes</strong>: Content SHA-256 for all outputs</span>
+                  </li>
+                </ul>
+                <div className="pt-2">
+                  <Link
+                    href="/docs/reproducibility"
+                    className="text-sm text-cyan-400/90 hover:text-cyan-300 underline"
+                  >
+                    Read the reproducibility guide →
+                  </Link>
+                </div>
+              </div>
+            </ScientificCard>
+          </motion.div>
+        </section>
+
+        {/* Who It's For */}
+        <section className="mb-12">
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.5, delay: 0.6 }}
+            className="grid gap-6 md:grid-cols-2"
+          >
+            <ScientificCard
+              title="For Researchers"
+              subtitle="Academic & industrial research"
+            >
+              <p className="text-sm text-white/70 leading-relaxed">
+                Publish reproducible results with complete provenance. Every workflow execution 
+                produces publication-ready artifacts with full traceability from raw data to 
+                final interpretation.
+              </p>
+            </ScientificCard>
+            <ScientificCard
+              title="For Practitioners"
+              subtitle="Consulting & site investigation"
+            >
+              <p className="text-sm text-white/70 leading-relaxed">
+                Standardize workflows across projects. Generate defensible deliverables with 
+                immutable audit trails. Scale from single-site investigations to multi-project 
+                portfolios.
+              </p>
+            </ScientificCard>
+          </motion.div>
+        </section>
       </main>
     </div>
   );
