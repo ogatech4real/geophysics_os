@@ -1,7 +1,10 @@
+"use client";
+
 import { TopNav } from "@/components/TopNav";
 import { RunsClient } from "./RunsClient";
 import { GridField } from "@/components/GridField";
 import { motion } from "framer-motion";
+import { useEffect, useState } from "react";
 
 function baseUrl() {
   return process.env.NEXT_PUBLIC_VERCEL_URL
@@ -9,20 +12,23 @@ function baseUrl() {
     : "http://localhost:3000";
 }
 
-async function fetchRuns() {
-  const res = await fetch(`${baseUrl()}/api/runs`, { cache: "no-store" });
-  if (!res.ok) return [];
-  return res.json();
-}
+export default function RunsPage() {
+  const [projects, setProjects] = useState<any[]>([]);
+  const [runs, setRuns] = useState<any[]>([]);
 
-async function fetchProjects() {
-  const res = await fetch(`${baseUrl()}/api/projects`, { cache: "no-store" });
-  if (!res.ok) return [];
-  return res.json();
-}
-
-export default async function RunsPage() {
-  const [projects, runs] = await Promise.all([fetchProjects(), fetchRuns()]);
+  useEffect(() => {
+    Promise.all([
+      fetch(`${baseUrl()}/api/projects`, { cache: "no-store" })
+        .then((res) => res.json())
+        .catch(() => []),
+      fetch(`${baseUrl()}/api/runs`, { cache: "no-store" })
+        .then((res) => res.json())
+        .catch(() => []),
+    ]).then(([projData, runsData]) => {
+      setProjects(projData || []);
+      setRuns(runsData || []);
+    });
+  }, []);
 
   return (
     <div className="min-h-screen bg-mesh vignette relative overflow-hidden">

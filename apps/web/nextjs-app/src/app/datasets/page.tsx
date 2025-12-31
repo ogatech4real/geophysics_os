@@ -1,7 +1,10 @@
+"use client";
+
 import { TopNav } from "@/components/TopNav";
 import { ScientificCard } from "@/components/ScientificCard";
 import { GridField } from "@/components/GridField";
 import { motion } from "framer-motion";
+import { useEffect, useState } from "react";
 
 function baseUrl() {
   return process.env.NEXT_PUBLIC_VERCEL_URL
@@ -9,14 +12,15 @@ function baseUrl() {
     : "http://localhost:3000";
 }
 
-async function fetchDatasets() {
-  const res = await fetch(`${baseUrl()}/api/datasets`, { cache: "no-store" });
-  if (!res.ok) return [];
-  return res.json();
-}
+export default function DatasetsPage() {
+  const [datasets, setDatasets] = useState<any[]>([]);
 
-export default async function DatasetsPage() {
-  const datasets = await fetchDatasets();
+  useEffect(() => {
+    fetch(`${baseUrl()}/api/datasets`, { cache: "no-store" })
+      .then((res) => res.json())
+      .then((data) => setDatasets(data || []))
+      .catch(() => setDatasets([]));
+  }, []);
 
   return (
     <div className="min-h-screen bg-mesh vignette relative overflow-hidden">

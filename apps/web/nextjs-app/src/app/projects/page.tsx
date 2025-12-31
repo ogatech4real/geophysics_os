@@ -1,22 +1,26 @@
+"use client";
+
 import { TopNav } from "@/components/TopNav";
 import { ScientificCard } from "@/components/ScientificCard";
 import { ProjectsClient } from "./ProjectsClient";
 import { GridField } from "@/components/GridField";
 import { motion } from "framer-motion";
+import { useEffect, useState } from "react";
 
-async function fetchProjects() {
-  const base =
-    process.env.NEXT_PUBLIC_VERCEL_URL
-      ? "https://" + process.env.NEXT_PUBLIC_VERCEL_URL
-      : "http://localhost:3000";
+export default function ProjectsPage() {
+  const [projects, setProjects] = useState<any[]>([]);
 
-  const res = await fetch(`${base}/api/projects`, { cache: "no-store" });
-  if (!res.ok) return [];
-  return res.json();
-}
+  useEffect(() => {
+    const base =
+      process.env.NEXT_PUBLIC_VERCEL_URL
+        ? "https://" + process.env.NEXT_PUBLIC_VERCEL_URL
+        : "http://localhost:3000";
 
-export default async function ProjectsPage() {
-  const projects = await fetchProjects();
+    fetch(`${base}/api/projects`, { cache: "no-store" })
+      .then((res) => res.json())
+      .then((data) => setProjects(data || []))
+      .catch(() => setProjects([]));
+  }, []);
 
   return (
     <div className="min-h-screen bg-mesh vignette relative overflow-hidden">

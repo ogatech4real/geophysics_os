@@ -1,9 +1,12 @@
+"use client";
+
 import { RunActionsClient } from "./RunActionsClient";
 import { TopNav } from "@/components/TopNav";
 import { ScientificCard } from "@/components/ScientificCard";
 import { StatusBadge } from "@/components/StatusBadge";
 import { GridField } from "@/components/GridField";
 import { motion } from "framer-motion";
+import { useEffect, useState } from "react";
 
 function baseUrl() {
   return process.env.NEXT_PUBLIC_VERCEL_URL
@@ -11,14 +14,15 @@ function baseUrl() {
     : "http://localhost:3000";
 }
 
-async function fetchRunDetails(run_id: string) {
-  const res = await fetch(`${baseUrl()}/api/runs/details?run_id=${run_id}`, { cache: "no-store" });
-  if (!res.ok) return null;
-  return res.json();
-}
+export default function RunDetailsPage({ params }: { params: { id: string } }) {
+  const [data, setData] = useState<any>(null);
 
-export default async function RunDetailsPage({ params }: { params: { id: string } }) {
-  const data = await fetchRunDetails(params.id);
+  useEffect(() => {
+    fetch(`${baseUrl()}/api/runs/details?run_id=${params.id}`, { cache: "no-store" })
+      .then((res) => res.json())
+      .then((data) => setData(data))
+      .catch(() => setData(null));
+  }, [params.id]);
 
   if (!data?.run) {
     return (

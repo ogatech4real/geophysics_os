@@ -1,3 +1,5 @@
+"use client";
+
 import { TopNav } from "@/components/TopNav";
 import { ScientificCard } from "@/components/ScientificCard";
 import { MethodCard } from "@/components/MethodCard";
@@ -5,6 +7,7 @@ import { WorkflowVisualization } from "@/components/WorkflowVisualization";
 import { WaveformBackground } from "@/components/WaveformBackground";
 import { GridField } from "@/components/GridField";
 import { FlowLines } from "@/components/FlowLines";
+import { motion } from "framer-motion";
 import Link from "next/link";
 
 export default function HomePage() {
