@@ -96,12 +96,8 @@ export function WorkflowVisualization() {
             <ScientificCard
               variant="subtle"
               className="text-center"
-              title={
-                <div className="flex flex-col items-center gap-2">
-                  <span className="text-2xl">{step.icon}</span>
-                  <span className="text-sm font-semibold">{step.label}</span>
-                </div>
-              }
+              title={step.label}
+              icon={<span className="text-2xl">{step.icon}</span>}
             >
               <p className="mt-2 text-xs text-white/60">{step.description}</p>
             </ScientificCard>
