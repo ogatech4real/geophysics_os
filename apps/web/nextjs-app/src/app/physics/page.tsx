@@ -406,6 +406,52 @@ export default function PhysicsPage() {
             </div>
           </ScientificCard>
         </section>
+
+        {/* About / Author Section */}
+        <section className="mt-16">
+          <ScientificCard variant="subtle" title="About">
+            <div className="space-y-3 text-sm text-white/70">
+              <p>
+                Geophysics OS is developed with a focus on scientific rigor, reproducibility, and computational integrity.
+              </p>
+              <div className="pt-3 border-t border-white/10">
+                <p className="text-xs text-white/60 mb-2">
+                  <span className="text-white/80">Built by </span>
+                  <span className="text-white/90 font-medium">Adewale Ogabi</span>
+                </p>
+                <div className="flex flex-wrap gap-4 text-xs">
+                  <a
+                    href="https://www.linkedin.com/in/ogabiadewale/"
+                    target="_blank"
+                    rel="noreferrer noopener"
+                    className="text-cyan-400/90 hover:text-cyan-300 underline flex items-center gap-1"
+                  >
+                    LinkedIn
+                    <svg
+                      className="w-3 h-3 ml-1"
+                      fill="none"
+                      stroke="currentColor"
+                      viewBox="0 0 24 24"
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        strokeWidth={2}
+                        d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"
+                      />
+                    </svg>
+                  </a>
+                  <a
+                    href="mailto:hello@adewaleogabi.info"
+                    className="text-cyan-400/90 hover:text-cyan-300 underline"
+                  >
+                    Email
+                  </a>
+                </div>
+              </div>
+            </div>
+          </ScientificCard>
+        </section>
       </main>
     </div>
   );

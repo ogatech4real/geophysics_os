@@ -7,6 +7,7 @@ import { WorkflowVisualization } from "@/components/WorkflowVisualization";
 import { WaveformBackground } from "@/components/WaveformBackground";
 import { GridField } from "@/components/GridField";
 import { FlowLines } from "@/components/FlowLines";
+import { BrandLogo } from "@/components/BrandLogo";
 import { motion } from "framer-motion";
 import Link from "next/link";
 
@@ -31,6 +32,9 @@ export default function HomePage() {
             transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
             className="max-w-4xl"
           >
+            <div className="mb-8">
+              <BrandLogo size="lg" variant="icon-text" priority={true} showAnimation={true} />
+            </div>
             <h1 className="text-5xl md:text-6xl font-bold tracking-tight text-white/95 mb-6 leading-tight">
               Geophysical Theory,
               <br />
