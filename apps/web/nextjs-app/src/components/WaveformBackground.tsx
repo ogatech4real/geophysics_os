@@ -27,19 +27,20 @@ export function WaveformBackground({ intensity = "medium", color = "rgba(34,211,
     const speed = 0.05;
 
     function draw() {
-      if (!ctx) return;
-      ctx.clearRect(0, 0, width, height);
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 2;
+      // ctx is guaranteed to be non-null here due to the check above
+      const context = ctx!;
+      context.clearRect(0, 0, width, height);
+      context.strokeStyle = color;
+      context.lineWidth = 2;
 
       // Draw multiple waveform layers
       for (let layer = 0; layer < 3; layer++) {
-        ctx.beginPath();
+        context.beginPath();
         const layerTime = time + layer * 0.5;
         const layerAmplitude = amplitude * (1 - layer * 0.3);
         const layerColor = color.replace("0.15", String(0.15 - layer * 0.05));
 
-        ctx.strokeStyle = layerColor;
+        context.strokeStyle = layerColor;
 
         for (let x = 0; x < width; x += 2) {
           const y =
@@ -48,13 +49,13 @@ export function WaveformBackground({ intensity = "medium", color = "rgba(34,211,
             Math.sin(x * frequency * 2 + layerTime * 1.5) * (layerAmplitude * 0.5);
 
           if (x === 0) {
-            ctx.moveTo(x, y);
+            context.moveTo(x, y);
           } else {
-            ctx.lineTo(x, y);
+            context.lineTo(x, y);
           }
         }
 
-        ctx.stroke();
+        context.stroke();
       }
 
       time += speed;
