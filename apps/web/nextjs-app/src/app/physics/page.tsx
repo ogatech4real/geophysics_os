@@ -15,39 +15,49 @@ const methods = [
     fullName: "Electrical Resistivity Tomography & Induced Polarization",
     icon: "⚡",
     status: "reference",
-    description: "2D DC resistivity forward modeling with analytical and numerical solvers. Gauss-Newton inversion with Tikhonov regularization.",
+    dimensionality: "2D/3D",
+    description: "2D/3D DC resistivity forward modeling with FDM. Gauss-Newton inversion with Tikhonov regularization. Reference-grade implementation.",
+    integrity: "True 2D and 3D forward solvers + inversion implemented. Production-ready.",
   },
   {
     id: "seismic",
     name: "Seismic",
-    fullName: "Seismic Wave Propagation",
+    fullName: "Seismic Refraction Travel-Time Tomography",
     icon: "🌊",
-    status: "baseline",
-    description: "1D layered travel-time forward model for refraction and reflection surveys.",
+    status: "implementing",
+    dimensionality: "2D (implementing)",
+    description: "2D refraction travel-time tomography using FMM + backtrace sensitivities. Iterative nonlinear inversion. Implementing now.",
+    integrity: "2D refraction tomography (FMM + backtrace). Not FWI. 3D not implemented. Multi-line 2.5D compilation is separate workflow.",
   },
   {
     id: "gpr",
     name: "GPR",
     fullName: "Ground Penetrating Radar",
     icon: "📡",
-    status: "baseline",
-    description: "1D time-to-depth mapping with reflectivity model for radargram generation.",
+    status: "implementing",
+    dimensionality: "2D (implementing)",
+    description: "2D radargram processing + time→depth conversion. FFT bandpass, gain, background removal. Implementing now.",
+    integrity: "2D processing + time→depth. 3D time-slice volumes only with gridded data; otherwise 2.5D interpolation. Not 3D inversion.",
   },
   {
     id: "magnetics",
     name: "Magnetics",
     fullName: "Magnetic Field Methods",
     icon: "🧲",
-    status: "baseline",
-    description: "2D prism/dipole anomaly forward model for total field anomaly computation.",
+    status: "reference",
+    dimensionality: "3D",
+    description: "3D voxel forward model with rectangular prism approximation. Regularized linear least squares inversion. Production-ready.",
+    integrity: "True 3D forward + inversion implemented. Production-ready.",
   },
   {
     id: "gravity",
     name: "Gravity",
     fullName: "Gravity Field Methods",
     icon: "⬇️",
-    status: "baseline",
-    description: "2D slab/prism Bouguer anomaly forward model for density contrast imaging.",
+    status: "reference",
+    dimensionality: "3D",
+    description: "3D voxel forward model with rectangular prism approximation. Regularized linear least squares inversion. Production-ready.",
+    integrity: "True 3D forward + inversion implemented. Production-ready.",
   },
   {
     id: "em",
@@ -55,7 +65,9 @@ const methods = [
     fullName: "Electromagnetic Methods",
     icon: "📶",
     status: "baseline",
-    description: "1D layered apparent conductivity/resistivity forward model for frequency-domain EM.",
+    dimensionality: "1D only",
+    description: "1D layered apparent conductivity/resistivity forward model for frequency-domain EM. 2D/3D deferred (no Maxwell solver).",
+    integrity: "1D layered only. 2D/3D requires Maxwell solver (not implemented). No false 3D claims.",
   },
 ];
 
@@ -179,17 +191,34 @@ export default function PhysicsPage() {
                 transition={{ duration: 0.4 }}
               >
                 <ScientificCard
-                  variant={method.status === "reference" ? "accent" : "default"}
+                  variant={method.status === "reference" ? "accent" : method.status === "implementing" ? "accent" : "default"}
                   title={method.fullName}
-                  subtitle={method.status === "reference" ? "Reference-grade implementation" : "Baseline implementation"}
+                  subtitle={
+                    method.status === "reference" 
+                      ? "Reference-grade implementation" 
+                      : method.status === "implementing"
+                      ? "Implementing now"
+                      : "Baseline implementation"
+                  }
                   icon={<span className="text-2xl">{method.icon}</span>}
                   className="cursor-pointer"
                   onClick={() => setExpandedMethod(expandedMethod === method.id ? null : method.id)}
                 >
-                  <p className="text-sm text-white/70 mb-4">{method.description}</p>
+                  <div className="flex items-center gap-2 mb-2">
+                    <span className="text-xs px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300/90 border border-cyan-500/30">
+                      {method.dimensionality}
+                    </span>
+                    {method.status === "implementing" && (
+                      <span className="text-xs px-2 py-0.5 rounded bg-yellow-500/20 text-yellow-300/90 border border-yellow-500/30">
+                        In Progress
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-sm text-white/70 mb-2">{method.description}</p>
+                  <p className="text-xs text-white/50 italic mb-4">{method.integrity}</p>
                   <div className="flex items-center justify-between">
                     <Link
-                      href={`/docs/physics/${method.id}`}
+                      href={`/physics/${method.id}`}
                       className="text-xs text-cyan-400/90 hover:text-cyan-300 underline"
                       onClick={(e) => e.stopPropagation()}
                     >
@@ -215,31 +244,24 @@ export default function PhysicsPage() {
                         <div className="mt-4 pt-4 border-t border-white/10 space-y-3 text-sm text-white/70">
                           <div>
                             <strong className="text-white/90">Physical Principle:</strong>
-                            <p className="mt-1">
+                            <p className="mt-1 leading-relaxed">
                               {method.id === "ert_ip" && (
-                                <>DC resistivity methods measure subsurface electrical conductivity. Current injection 
-                                between electrodes A and B creates a potential field; voltage measurement between M and N 
-                                yields apparent resistivity via geometric factor.</>
+                                <>ERT injects current I into the ground and measures resulting voltage differences ΔV. Under quasi-static conditions, the electric potential φ satisfies ∇·(σ∇φ) = -I(δ(r-r_s+) - δ(r-r_s-)), where σ is electrical conductivity (ρ=1/σ). The measured data are apparent resistivities/voltages derived from φ at electrode locations. Inversion estimates σ(x) (or ρ(x)) that best reproduces observed voltages, typically with smoothness/TV regularization. Assumptions: quasi-static, isotropic σ unless declared anisotropic, electrode positions known, and 3D results require true 3D discretization (implemented).</>
                               )}
                               {method.id === "seismic" && (
-                                <>Seismic methods measure elastic wave propagation. Travel times of refracted/reflected 
-                                waves reveal subsurface velocity structure.</>
+                                <>Seismic refraction uses first-arrival travel times t(s,r) between a source s and receiver r to infer subsurface velocity v(x,z). Travel time satisfies the Eikonal equation |∇T|=1/v, where T is the travel-time field. We solve T using FMM (per source) and predict first arrivals by sampling T at receiver positions. Because ray paths bend with velocity, inversion is nonlinear: we iteratively update slowness s(x)=1/v(x). Sensitivities are computed by backtracing rays from receivers to the source along -∇T and accumulating path lengths per cell to form a sparse Jacobian. Assumptions: high-frequency (ray) approximation, first arrivals reliably picked, and results are 2D unless explicitly compiled as 2.5D from multiple 2D lines.</>
                               )}
                               {method.id === "gpr" && (
-                                <>GPR transmits electromagnetic pulses and records reflections from dielectric contrasts. 
-                                Time-to-depth conversion reveals subsurface structure.</>
+                                <>GPR transmits EM pulses and records reflected waveforms versus time, producing a radargram A(x,t). Reflections occur at contrasts in dielectric permittivity ε_r (and conductivity), which control wave velocity v≈c/√ε_r and attenuation. Processing removes instrument/low-frequency drift (dewow), applies time-zero correction, bandpass filtering, and gain to compensate attenuation. Time-to-depth conversion uses z = (v t)/2 for constant velocity or an integrated layered velocity model. Assumptions: velocity model quality dominates depth accuracy; strong conductive losses limit penetration; 3D 'volumes' are produced by stacking gridded profiles (time-slice processing), not by 3D inversion.</>
                               )}
                               {method.id === "magnetics" && (
-                                <>Magnetic methods measure spatial variations in Earth's magnetic field caused by 
-                                magnetic susceptibility contrasts in subsurface materials.</>
+                                <>Magnetic surveys measure perturbations ΔB in Earth's magnetic field caused by subsurface magnetization M. In the induced-only approximation, M=κ H0 where κ is susceptibility and H0 is the ambient field; then ΔB can be computed from volume integrals of dipole contributions. Inversion estimates κ(x) (or magnetization) that matches observed total-field anomalies, with regularization due to non-uniqueness. Assumptions: induced-only unless remanence is explicitly modeled; correct field direction/declination/inclination; data leveling matters.</>
                               )}
                               {method.id === "gravity" && (
-                                <>Gravity methods measure spatial variations in gravitational acceleration caused by 
-                                density contrasts in subsurface materials.</>
+                                <>Gravity surveys measure variations in the gravitational acceleration g caused by subsurface density contrasts Δρ. The anomaly at observation point r is g(r)=G∫_V Δρ(r') (r-r')/|r-r'|^3 dV' (component form), with G the gravitational constant. Inversion estimates Δρ in a voxel/mesh that reproduces observed anomalies, typically with strong regularization because gravity is non-unique. Assumptions: small anomalies, correct topography/terrain corrections if applied, and non-uniqueness managed by priors and constraints.</>
                               )}
                               {method.id === "em" && (
-                                <>Electromagnetic methods measure subsurface conductivity through induced eddy currents. 
-                                Frequency-domain methods use multiple frequencies to probe different depths.</>
+                                <>EM methods measure the frequency- or time-domain response of the subsurface to EM excitation, governed by Maxwell's equations. True 2D/3D EM requires solving Maxwell's equations in heterogeneous media (frequency- or time-domain) with appropriate boundary conditions and meshing. The current implementation is strictly 1D layered (Earth varies only with depth), which enables fast forward modeling and inversion for layered conductivity. Assumptions: lateral homogeneity; results are not valid for 2D/3D structures; no 2D/3D Maxwell solver is implemented.</>
                               )}
                             </p>
                           </div>
@@ -327,27 +349,25 @@ export default function PhysicsPage() {
                             </ul>
                           </div>
                           <div>
-                            <strong className="text-white/90">Inversion Approach:</strong>
+                            <strong className="text-white/90">Implementation Status:</strong>
                             <p className="mt-1">
                               {method.id === "ert_ip" && (
-                                <>Gauss-Newton with weighted L2 misfit, Tikhonov smoothness regularization, 
-                                Levenberg-Marquardt damping. Log-space parameterization for positivity.</>
+                                <>Forward: Poisson equation for potential with spatial conductivity/resistivity. Inversion: regularized nonlinear (Gauss-Newton/iterative), robust norms supported. Outputs: resistivity volume, slices, QC, misfit.</>
                               )}
                               {method.id === "seismic" && (
-                                <>1D layered velocity inversion from travel-times using least squares 
-                                (baseline implementation).</>
+                                <>Forward: Eikonal equation solved via Fast Marching Method (FMM) per shot. Sensitivities: backtrace along -∇T to build sparse path-length matrix per iteration. Inversion: outer nonlinear loop (update slowness), inner LSQR/CG solve with smoothness + damping. Outputs: 2D velocity section, ray coverage, observed vs predicted, residual maps.</>
                               )}
                               {method.id === "gpr" && (
-                                <>Time-to-depth parameter fitting (baseline implementation).</>
+                                <>Processing: DC removal, dewow, time-zero correction, FFT bandpass magnitude masking (deterministic), gain (SEC/AGC), background removal. Depth conversion: z = v t / 2 (constant v) or layered v. Outputs: raw/processed radargrams, depth section, QC + processing report.</>
                               )}
                               {method.id === "magnetics" && (
-                                <>Dipole/prism parameter fitting via least squares (baseline implementation).</>
+                                <>Forward: 3D voxel forward model with rectangular prism approximation. Inversion: regularized linear least squares (LSQR/CG) for susceptibility. Outputs: 3D susceptibility volume, slices, anomaly maps.</>
                               )}
                               {method.id === "gravity" && (
-                                <>Slab/prism parameter fitting via least squares (baseline implementation).</>
+                                <>Forward: 3D voxel forward model with rectangular prism approximation. Inversion: regularized linear least squares (LSQR/CG) for density contrast. Outputs: 3D density volume, slices, anomaly maps.</>
                               )}
                               {method.id === "em" && (
-                                <>1D layered conductivity inversion via deterministic optimization (baseline implementation).</>
+                                <>Forward: 1D layered response. Inversion: 1D only. 2D/3D deferred (no Maxwell solver).</>
                               )}
                             </p>
                           </div>
