@@ -27,6 +27,7 @@ export function WaveformBackground({ intensity = "medium", color = "rgba(34,211,
     const speed = 0.05;
 
     function draw() {
+      if (!ctx) return;
       ctx.clearRect(0, 0, width, height);
       ctx.strokeStyle = color;
       ctx.lineWidth = 2;
