@@ -119,6 +119,29 @@ def handle_qc_generic(
         metrics=qc_metrics,
     )
     
+    # Get spatial metadata from canonical (if available)
+    spatial_metadata = None
+    dimensionality = "2d"  # Default for most methods
+    
+    if isinstance(canonical, dict):
+        # Check for survey geometry (from Phase 0)
+        if "survey" in canonical:
+            survey = canonical["survey"]
+            if isinstance(survey, dict):
+                dimensionality = survey.get("dimensionality", "2d")
+                spatial_metadata = {
+                    "dimensionality": dimensionality,
+                    "crs": survey.get("crs"),
+                    "bounds": survey.get("bounds"),
+                    "topology": survey.get("topology"),
+                    "units": survey.get("units", "m"),
+                }
+        
+        # For IP/ERT, default to 2d if not specified
+        if method in ["ert", "ert_ip", "ip"] and not spatial_metadata:
+            dimensionality = "2d"
+            spatial_metadata = {"dimensionality": "2d"}
+    
     # Serialize QC summary
     qc_summary = {
         "method": qc_metrics.method,
@@ -137,6 +160,7 @@ def handle_qc_generic(
         ],
         "recommendations": qc_metrics.recommendations,
         "provenance": qc_metrics.provenance,
+        "spatial": spatial_metadata or {"dimensionality": dimensionality},  # NEW: Explicit spatial metadata
     }
     
     qc_summary_bytes = serialize_qc_result(qc_summary)
@@ -162,24 +186,89 @@ def handle_qc_generic(
         )
     ]
     
-    # Generate plot artifacts (placeholder - would generate actual plots)
+    # Generate plot artifacts
     for plot_spec in plot_specs:
-        # In production, generate actual plot bytes here
-        # For now, create placeholder
-        artifacts.append(create_artifact_spec(
-            artifact_type="qc_plot",
-            bucket="artifacts",
-            path=f"{user_id}/{run_id}/plots/{plot_spec.name}.png",
-            content=b"",  # Placeholder
-            content_type="image/png",
-            metadata={
-                "plot_name": plot_spec.name,
-                "plot_title": plot_spec.title,
-                "workflow_name": run_row.get("workflow_name", "qc_generic"),
-                "worker_id": WORKER_ID,
-                "generated_at": now_iso(),
-            },
-        ))
+        plot_bytes = b""
+        
+        # Generate actual plots based on plot_spec name
+        from ..qc.plotter import (
+            plot_pseudosection,
+            plot_chargeability_pseudosection,
+            plot_coverage,
+            plot_histogram,
+            plot_decay_curve,
+        )
+        
+        measurements = canonical.get("measurements", [])
+        
+        if plot_spec.name == "qc_plot_pseudosection":
+            _, plot_bytes = plot_pseudosection(
+                measurements,
+                title=plot_spec.title,
+            )
+        elif plot_spec.name == "qc_plot_chargeability_pseudosection":
+            _, plot_bytes = plot_chargeability_pseudosection(
+                measurements,
+                title=plot_spec.title,
+            )
+        elif plot_spec.name == "qc_plot_coverage":
+            _, plot_bytes = plot_coverage(
+                measurements,
+                title=plot_spec.title,
+            )
+        elif plot_spec.name == "qc_plot_histogram" or plot_spec.name == "qc_plot_chargeability_histogram":
+            # Extract values for histogram
+            values = []
+            if plot_spec.name == "qc_plot_chargeability_histogram":
+                values = [
+                    m.get("chargeability", 0.0)
+                    for m in measurements
+                    if m.get("chargeability", 0.0) > 0
+                ]
+            else:
+                # Try to find resistivity or other values
+                values = [
+                    m.get("apparent_resistivity", 0.0)
+                    for m in measurements
+                    if m.get("apparent_resistivity", 0.0) > 0
+                ]
+            
+            if values:
+                _, plot_bytes = plot_histogram(
+                    values,
+                    title=plot_spec.title,
+                )
+        elif plot_spec.name == "qc_plot_decay_curve":
+            # Find first decay curve
+            for m in measurements:
+                decay_data = m.get("decay_curve") or m.get("metadata", {}).get("decay_curve")
+                if decay_data and isinstance(decay_data, dict):
+                    time_points = decay_data.get("time", [])
+                    voltage_values = decay_data.get("voltage", [])
+                    if time_points and voltage_values:
+                        _, plot_bytes = plot_decay_curve(
+                            time_points,
+                            voltage_values,
+                            title=plot_spec.title,
+                        )
+                        break
+        
+        if plot_bytes:
+            artifacts.append(create_artifact_spec(
+                artifact_type="qc_plot",
+                bucket="artifacts",
+                path=f"{user_id}/{run_id}/plots/{plot_spec.name}.png",
+                content=plot_bytes,
+                content_type="image/png",
+                metadata={
+                    "plot_name": plot_spec.name,
+                    "plot_title": plot_spec.title,
+                    "workflow_name": run_row.get("workflow_name", "qc_generic"),
+                    "dimensionality": dimensionality,  # NEW: Explicit dimensionality
+                    "worker_id": WORKER_ID,
+                    "generated_at": now_iso(),
+                },
+            ))
     
     return create_workflow_result(
         status="succeeded",

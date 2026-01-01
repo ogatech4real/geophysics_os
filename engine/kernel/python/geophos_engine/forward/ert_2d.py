@@ -9,6 +9,7 @@ from typing import Dict, Any, List, Tuple
 from .base import ForwardModel
 from ...types import ModelIdentity, SolverConfig
 from ...validation import validate_forward_inputs
+from ...spatial import create_spatial_metadata, infer_bounds_from_geometry, infer_bounds_from_subsurface
 
 
 class ERT2DForwardModel(ForwardModel):
@@ -155,6 +156,16 @@ class ERT2DForwardModel(ForwardModel):
                 "delta_V": float(delta_V),
             })
         
+        # Build spatial metadata
+        dimensionality = "2d"  # This is a 2D forward model
+        bounds = infer_bounds_from_geometry(geometry, dimensionality) or infer_bounds_from_subsurface(subsurface, dimensionality)
+        
+        spatial_metadata = create_spatial_metadata(
+            dimensionality=dimensionality,
+            bounds=bounds,
+            approximation="analytical_halfspace_approximation",
+        )
+        
         # Build output
         return {
             "predicted": {
@@ -183,6 +194,7 @@ class ERT2DForwardModel(ForwardModel):
                     "No full FDM solution (MVP implementation)",
                     "Effective resistivity approximation",
                 ],
+                "spatial": spatial_metadata,  # NEW: Spatial metadata
             },
         }
     

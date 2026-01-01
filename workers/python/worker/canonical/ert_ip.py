@@ -5,9 +5,10 @@ Defines standardized data structure with deterministic serialization.
 """
 
 import json
-from typing import Dict, Any, List
-from dataclasses import dataclass, asdict
+from typing import Dict, Any, List, Optional
+from dataclasses import dataclass, asdict, field
 from datetime import datetime, timezone
+from .core.survey import SurveyGeometry, infer_dimensionality
 
 
 @dataclass
@@ -44,6 +45,7 @@ class ERTCanonical:
     measurements: List[ERTMeasurement] = None
     metadata: Dict[str, Any] = None
     created_at: str = None
+    survey: Optional[SurveyGeometry] = None  # NEW: Shared survey geometry core
     
     def __post_init__(self):
         if self.measurements is None:
@@ -52,6 +54,14 @@ class ERTCanonical:
             self.metadata = {}
         if self.created_at is None:
             self.created_at = datetime.now(timezone.utc).isoformat()
+        
+        # Create default survey geometry if not provided (backward compatibility)
+        if self.survey is None:
+            self.survey = SurveyGeometry(
+                dimensionality="2d",  # Default assumption for ERT
+                topology="line",  # Common for ERT surveys
+                units="m",
+            )
 
 
 def to_canonical(parsed_data: Dict[str, Any], method: str = "ert") -> ERTCanonical:
@@ -92,6 +102,9 @@ def to_canonical(parsed_data: Dict[str, Any], method: str = "ert") -> ERTCanonic
         all_electrodes.add(m.electrodes.n)
     electrode_count = len(all_electrodes)
     
+    # Build survey geometry from parsed data
+    survey = _build_survey_geometry(parsed_data, electrode_count)
+    
     return ERTCanonical(
         method=method,
         format=parsed_data.get("format", "unknown"),
@@ -101,6 +114,75 @@ def to_canonical(parsed_data: Dict[str, Any], method: str = "ert") -> ERTCanonic
             "source_format": parsed_data.get("format"),
             "measurement_count": len(measurements),
         },
+        survey=survey,
+    )
+
+
+def _build_survey_geometry(parsed_data: Dict[str, Any], electrode_count: int) -> SurveyGeometry:
+    """Build SurveyGeometry from parsed data.
+    
+    This function extracts spatial metadata from parsed data if available,
+    or creates a default geometry structure.
+    
+    Args:
+        parsed_data: Output from parser
+        electrode_count: Number of unique electrodes
+        
+    Returns:
+        SurveyGeometry instance
+    """
+    # Check if parsed data has explicit spatial metadata
+    if "spatial" in parsed_data:
+        spatial = parsed_data["spatial"]
+        return SurveyGeometry(
+            dimensionality=spatial.get("dimensionality", "2d"),
+            crs=spatial.get("crs"),
+            bounds=spatial.get("bounds"),
+            sensors=spatial.get("sensors"),
+            topology=spatial.get("topology", "line"),
+            units=spatial.get("units", "m"),
+            datum=spatial.get("datum"),
+            acquisition=spatial.get("acquisition"),
+        )
+    
+    # Check if parsed data has electrode positions
+    if "electrodes" in parsed_data:
+        electrodes = parsed_data["electrodes"]
+        sensors = []
+        for i, electrode in enumerate(electrodes):
+            # Handle both tuple and dict formats
+            if isinstance(electrode, (list, tuple)):
+                if len(electrode) == 2:
+                    # (x, z) - 2D
+                    sensors.append({"x": float(electrode[0]), "y": 0.0, "z": float(electrode[1]), "id": i, "type": "electrode"})
+                elif len(electrode) == 3:
+                    # (x, y, z) - 3D
+                    sensors.append({"x": float(electrode[0]), "y": float(electrode[1]), "z": float(electrode[2]), "id": i, "type": "electrode"})
+            elif isinstance(electrode, dict):
+                # Dict format
+                sensor = {"id": i, "type": "electrode"}
+                if "x" in electrode:
+                    sensor["x"] = float(electrode["x"])
+                if "y" in electrode:
+                    sensor["y"] = float(electrode["y"]) if electrode["y"] is not None else 0.0
+                if "z" in electrode:
+                    sensor["z"] = float(electrode["z"])
+                sensors.append(sensor)
+        
+        if sensors:
+            dimensionality = infer_dimensionality(sensors)
+            return SurveyGeometry(
+                dimensionality=dimensionality,
+                sensors=sensors,
+                topology="line",  # Default for ERT
+                units="m",
+            )
+    
+    # Default: create minimal survey geometry
+    return SurveyGeometry(
+        dimensionality="2d",  # Default assumption
+        topology="line",
+        units="m",
     )
 
 
@@ -127,6 +209,9 @@ def serialize_canonical(canonical: ERTCanonical) -> bytes:
         elif isinstance(v, float):
             # Format floats consistently (6 decimal places)
             return round(v, 6)
+        elif hasattr(v, "__dict__") and not isinstance(v, (str, int, float, bool, type(None))):
+            # Handle dataclass instances (like SurveyGeometry)
+            return serialize_value(asdict(v))
         else:
             return v
     
@@ -163,6 +248,21 @@ def deserialize_canonical(content: bytes) -> ERTCanonical:
         )
         measurements.append(measurement)
     
+    # Reconstruct survey geometry if present
+    survey = None
+    if "survey" in data and data["survey"]:
+        survey_data = data["survey"]
+        survey = SurveyGeometry(
+            dimensionality=survey_data.get("dimensionality", "2d"),
+            crs=survey_data.get("crs"),
+            bounds=survey_data.get("bounds"),
+            sensors=survey_data.get("sensors"),
+            topology=survey_data.get("topology"),
+            units=survey_data.get("units", "m"),
+            datum=survey_data.get("datum"),
+            acquisition=survey_data.get("acquisition"),
+        )
+    
     return ERTCanonical(
         method=data.get("method", "ert"),
         format=data.get("format", "unknown"),
@@ -171,4 +271,5 @@ def deserialize_canonical(content: bytes) -> ERTCanonical:
         measurements=measurements,
         metadata=data.get("metadata", {}),
         created_at=data.get("created_at"),
+        survey=survey,
     )

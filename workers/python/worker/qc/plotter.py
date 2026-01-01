@@ -96,6 +96,64 @@ def plot_pseudosection(
     return fig, png_bytes
 
 
+def plot_section(
+    model: np.ndarray,
+    x_coords: np.ndarray,
+    z_coords: np.ndarray,
+    title: str = "Resistivity Section",
+    units: str = "Ω·m",
+    colormap: str = "viridis",
+    log_scale: bool = True,
+) -> Tuple[plt.Figure, bytes]:
+    """Plot 2D resistivity section (or other 2D model).
+    
+    Args:
+        model: 2D array of model values (shape: [nz, nx])
+        x_coords: X coordinates (1D array, length nx)
+        z_coords: Z coordinates (1D array, length nz)
+        title: Plot title
+        units: Units for colorbar label
+        colormap: Matplotlib colormap name
+        log_scale: Whether to use log scale for colorbar
+        
+    Returns:
+        Tuple of (figure, PNG bytes)
+    """
+    fig, ax = plt.subplots(figsize=(12, 8))
+    
+    # Ensure model is 2D
+    if model.ndim != 2:
+        raise ValueError(f"Model must be 2D array, got shape {model.shape}")
+    
+    # Create meshgrid for plotting
+    X, Z = np.meshgrid(x_coords, z_coords)
+    
+    # Plot
+    if log_scale:
+        # Use log scale
+        model_plot = np.log10(np.maximum(model, 1e-3))  # Avoid log(0)
+        im = ax.contourf(X, Z, model_plot, levels=50, cmap=colormap)
+        cbar = plt.colorbar(im, ax=ax)
+        cbar.set_label(f"log₁₀({units})")
+    else:
+        im = ax.contourf(X, Z, model, levels=50, cmap=colormap)
+        cbar = plt.colorbar(im, ax=ax)
+        cbar.set_label(f"{units}")
+    
+    ax.set_xlabel("Distance (m)")
+    ax.set_ylabel("Depth (m)")
+    ax.set_title(title)
+    ax.set_aspect("equal")
+    ax.grid(True, alpha=0.3, linestyle="--")
+    
+    # Invert y-axis for depth (down is positive)
+    ax.invert_yaxis()
+    
+    png_bytes = save_plot_to_bytes(fig, format="png")
+    plt.close(fig)
+    return fig, png_bytes
+
+
 def plot_coverage(
     measurements: List[Dict[str, Any]],
     title: str = "Measurement Coverage",
@@ -181,6 +239,106 @@ def plot_histogram(
     return fig, png_bytes
 
 
+def plot_decay_curve(
+    time_points: List[float],
+    voltage_values: List[float],
+    title: str = "IP Decay Curve",
+    xlabel: str = "Time (ms)",
+    ylabel: str = "Voltage (mV)",
+) -> Tuple[plt.Figure, bytes]:
+    """Plot IP decay curve.
+    
+    Args:
+        time_points: Time points in milliseconds
+        voltage_values: Voltage values in millivolts
+        title: Plot title
+        xlabel: X-axis label
+        ylabel: Y-axis label
+        
+    Returns:
+        Tuple of (figure, PNG bytes)
+    """
+    # Filter out invalid values
+    pairs = [(t, v) for t, v in zip(time_points, voltage_values)
+             if (t is not None and v is not None and
+                 not (isinstance(t, float) and (np.isnan(t) or np.isinf(t))) and
+                 not (isinstance(v, float) and (np.isnan(v) or np.isinf(v))) and
+                 t >= 0 and v >= 0)]
+    
+    if not pairs:
+        # Create empty plot
+        fig, ax = plt.subplots(figsize=(10, 6))
+    else:
+        t_clean, v_clean = zip(*pairs)
+        fig, ax = plt.subplots(figsize=(10, 6))
+        ax.semilogy(t_clean, v_clean, 'o-', markersize=4, linewidth=1.5)
+        ax.grid(True, alpha=0.3, which="both")
+    
+    ax.set_xlabel(xlabel)
+    ax.set_ylabel(ylabel)
+    ax.set_title(title)
+    
+    png_bytes = save_plot_to_bytes(fig, format="png")
+    plt.close(fig)
+    return fig, png_bytes
+
+
+def plot_chargeability_pseudosection(
+    measurements: List[Dict[str, Any]],
+    title: str = "Chargeability Pseudosection",
+) -> Tuple[plt.Figure, bytes]:
+    """Plot IP chargeability pseudosection.
+    
+    Args:
+        measurements: List of measurement dictionaries with chargeability
+        title: Plot title
+        
+    Returns:
+        Tuple of (figure, PNG bytes)
+    """
+    # Extract electrode positions and chargeabilities
+    positions = []
+    chargeabilities = []
+    
+    for m in measurements:
+        electrodes = m.get("electrodes", {})
+        a = electrodes.get("a", 0)
+        b = electrodes.get("b", 0)
+        m_pos = electrodes.get("m", 0)
+        n_pos = electrodes.get("n", 0)
+        
+        # Compute midpoint and half-spacing
+        midpoint = (a + b + m_pos + n_pos) / 4.0
+        spacing = abs(max(a, b, m_pos, n_pos) - min(a, b, m_pos, n_pos))
+        
+        charge = m.get("chargeability", 0.0)
+        if charge > 0:  # Only plot positive chargeability
+            positions.append(midpoint)
+            chargeabilities.append(charge)
+    
+    fig, ax = plt.subplots(figsize=(10, 8))
+    
+    if positions and chargeabilities:
+        scatter = ax.scatter(
+            positions,
+            [i for i in range(len(positions))],
+            c=chargeabilities,
+            cmap="plasma",
+            s=50,
+            alpha=0.7,
+        )
+        plt.colorbar(scatter, ax=ax, label="Chargeability (mV/V)")
+    
+    ax.set_xlabel("Electrode Position")
+    ax.set_ylabel("Measurement Index")
+    ax.set_title(title)
+    ax.grid(True, alpha=0.3)
+    
+    png_bytes = save_plot_to_bytes(fig, format="png")
+    plt.close(fig)
+    return fig, png_bytes
+
+
 def plot_scatter(
     x: List[float],
     y: List[float],
@@ -221,6 +379,277 @@ def plot_scatter(
     
     png_bytes = save_plot_to_bytes(fig, format="png")
     plt.close(fig)  # Close to free memory
+    return fig, png_bytes
+
+
+def plot_seismic_section(
+    velocity_model: np.ndarray,
+    x_coords: np.ndarray,
+    z_coords: np.ndarray,
+    title: str = "Seismic Velocity Section (2D)",
+    units: str = "m/s",
+    colormap: str = "seismic",
+) -> Tuple[plt.Figure, bytes]:
+    """Plot 2D seismic velocity section.
+    
+    Args:
+        velocity_model: 2D array of velocity values (shape: [nz, nx])
+        x_coords: X coordinates (1D array, length nx)
+        z_coords: Z coordinates (1D array, length nz)
+        title: Plot title
+        units: Units for colorbar label
+        colormap: Matplotlib colormap name
+        
+    Returns:
+        Tuple of (figure, PNG bytes)
+    """
+    fig, ax = plt.subplots(figsize=(12, 8))
+    
+    # Ensure model is 2D
+    if velocity_model.ndim != 2:
+        raise ValueError(f"Velocity model must be 2D array, got shape {velocity_model.shape}")
+    
+    # Create meshgrid for plotting
+    X, Z = np.meshgrid(x_coords, z_coords)
+    
+    # Plot
+    im = ax.contourf(X, Z, velocity_model, levels=50, cmap=colormap)
+    cbar = plt.colorbar(im, ax=ax)
+    cbar.set_label(f"Velocity ({units})")
+    
+    ax.set_xlabel("Distance (m)")
+    ax.set_ylabel("Depth (m)")
+    ax.set_title(title)
+    ax.set_aspect("equal")
+    ax.grid(True, alpha=0.3, linestyle="--")
+    
+    # Invert y-axis for depth (down is positive)
+    ax.invert_yaxis()
+    
+    png_bytes = save_plot_to_bytes(fig, format="png")
+    plt.close(fig)
+    return fig, png_bytes
+
+
+def plot_ray_coverage(
+    sources: List[tuple],
+    receivers: List[tuple],
+    ray_paths: List[List[tuple]] = None,
+    title: str = "Seismic Ray Coverage (2D)",
+) -> Tuple[plt.Figure, bytes]:
+    """Plot 2D seismic ray coverage.
+    
+    Args:
+        sources: List of source positions [(x, z), ...]
+        receivers: List of receiver positions [(x, z), ...]
+        ray_paths: Optional list of ray paths [[(x, z), ...], ...]
+        title: Plot title
+        
+    Returns:
+        Tuple of (figure, PNG bytes)
+    """
+    fig, ax = plt.subplots(figsize=(12, 8))
+    
+    # Plot sources
+    if sources:
+        source_x = [s[0] for s in sources if len(s) >= 2]
+        source_z = [s[1] for s in sources if len(s) >= 2]
+        ax.scatter(source_x, source_z, c='red', marker='*', s=200, label='Sources', zorder=5)
+    
+    # Plot receivers
+    if receivers:
+        receiver_x = [r[0] for r in receivers if len(r) >= 2]
+        receiver_z = [r[1] for r in receivers if len(r) >= 2]
+        ax.scatter(receiver_x, receiver_z, c='blue', marker='v', s=100, label='Receivers', zorder=5)
+    
+    # Plot ray paths if provided
+    if ray_paths:
+        for ray_path in ray_paths:
+            if ray_path and len(ray_path) >= 2:
+                ray_x = [p[0] for p in ray_path if len(p) >= 2]
+                ray_z = [p[1] for p in ray_path if len(p) >= 2]
+                if len(ray_x) == len(ray_z) and len(ray_x) >= 2:
+                    ax.plot(ray_x, ray_z, 'gray', alpha=0.3, linewidth=0.5, zorder=1)
+    
+    ax.set_xlabel("Distance (m)")
+    ax.set_ylabel("Depth (m)")
+    ax.set_title(title)
+    ax.set_aspect("equal")
+    ax.grid(True, alpha=0.3)
+    ax.legend()
+    
+    # Invert y-axis for depth (down is positive)
+    ax.invert_yaxis()
+    
+    png_bytes = save_plot_to_bytes(fig, format="png")
+    plt.close(fig)
+    return fig, png_bytes
+
+
+def plot_radargram(
+    traces: List[List[float]],
+    positions: List[float] = None,
+    time_axis: List[float] = None,
+    title: str = "GPR Radargram (2D)",
+    colormap: str = "seismic",
+) -> Tuple[plt.Figure, bytes]:
+    """Plot 2D GPR radargram.
+    
+    Args:
+        traces: List of trace arrays
+        positions: X positions for each trace (if None, uses trace index)
+        time_axis: Time axis for each trace (if None, uses sample index)
+        title: Plot title
+        colormap: Matplotlib colormap name
+        
+    Returns:
+        Tuple of (figure, PNG bytes)
+    """
+    fig, ax = plt.subplots(figsize=(12, 8))
+    
+    if not traces:
+        ax.set_title(title)
+        png_bytes = save_plot_to_bytes(fig, format="png")
+        plt.close(fig)
+        return fig, png_bytes
+    
+    # Prepare data matrix
+    max_samples = max(len(t) for t in traces if t) if traces else 0
+    if max_samples == 0:
+        ax.set_title(title)
+        png_bytes = save_plot_to_bytes(fig, format="png")
+        plt.close(fig)
+        return fig, png_bytes
+    
+    # Build data matrix
+    data_matrix = []
+    for trace in traces:
+        if trace:
+            clean_trace = [v if v is not None else 0.0 for v in trace]
+            # Pad or truncate to max_samples
+            if len(clean_trace) < max_samples:
+                clean_trace.extend([0.0] * (max_samples - len(clean_trace)))
+            else:
+                clean_trace = clean_trace[:max_samples]
+            data_matrix.append(clean_trace)
+        else:
+            data_matrix.append([0.0] * max_samples)
+    
+    data_array = np.array(data_matrix)
+    
+    # Create position and time axes
+    if positions is None:
+        positions = np.arange(len(traces))
+    if time_axis is None:
+        time_axis = np.arange(max_samples)
+    
+    # Create meshgrid
+    X, T = np.meshgrid(positions, time_axis, indexing='ij')
+    
+    # Plot
+    im = ax.contourf(X, T, data_array, levels=50, cmap=colormap)
+    cbar = plt.colorbar(im, ax=ax)
+    cbar.set_label("Amplitude")
+    
+    ax.set_xlabel("Distance (m)")
+    ax.set_ylabel("Time (ns)")
+    ax.set_title(title)
+    ax.grid(True, alpha=0.3, linestyle="--")
+    
+    png_bytes = save_plot_to_bytes(fig, format="png")
+    plt.close(fig)
+    return fig, png_bytes
+
+
+def plot_depth_section(
+    depth_model: np.ndarray,
+    x_coords: np.ndarray,
+    z_coords: np.ndarray,
+    title: str = "GPR Depth Section (2D)",
+    colormap: str = "gray",
+) -> Tuple[plt.Figure, bytes]:
+    """Plot 2D GPR depth section (after time-to-depth conversion).
+    
+    Args:
+        depth_model: 2D array of depth values (shape: [nz, nx])
+        x_coords: X coordinates (1D array, length nx)
+        z_coords: Z coordinates (1D array, length nz)
+        title: Plot title
+        colormap: Matplotlib colormap name
+        
+    Returns:
+        Tuple of (figure, PNG bytes)
+    """
+    fig, ax = plt.subplots(figsize=(12, 8))
+    
+    # Ensure model is 2D
+    if depth_model.ndim != 2:
+        raise ValueError(f"Depth model must be 2D array, got shape {depth_model.shape}")
+    
+    # Create meshgrid for plotting
+    X, Z = np.meshgrid(x_coords, z_coords)
+    
+    # Plot
+    im = ax.contourf(X, Z, depth_model, levels=50, cmap=colormap)
+    cbar = plt.colorbar(im, ax=ax)
+    cbar.set_label("Reflectivity")
+    
+    ax.set_xlabel("Distance (m)")
+    ax.set_ylabel("Depth (m)")
+    ax.set_title(title)
+    ax.set_aspect("equal")
+    ax.grid(True, alpha=0.3, linestyle="--")
+    
+    # Invert y-axis for depth (down is positive)
+    ax.invert_yaxis()
+    
+    png_bytes = save_plot_to_bytes(fig, format="png")
+    plt.close(fig)
+    return fig, png_bytes
+
+
+def plot_anomaly_profile(
+    positions: List[float],
+    values: List[float],
+    title: str = "Anomaly Profile",
+    xlabel: str = "Distance (m)",
+    ylabel: str = "Anomaly",
+    dimensionality: str = "2d",
+) -> Tuple[plt.Figure, bytes]:
+    """Plot 2D or 2.5D anomaly profile (for Gravity/Magnetics).
+    
+    Args:
+        positions: X positions (1D array)
+        values: Anomaly values (1D array)
+        title: Plot title
+        xlabel: X-axis label
+        ylabel: Y-axis label
+        dimensionality: "2d" or "2.5d" (for labeling)
+        
+    Returns:
+        Tuple of (figure, PNG bytes)
+    """
+    fig, ax = plt.subplots(figsize=(12, 6))
+    
+    if positions and values and len(positions) == len(values):
+        # Filter out invalid values
+        pairs = [(x, v) for x, v in zip(positions, values)
+                 if (x is not None and v is not None and
+                     not (isinstance(x, float) and (np.isnan(x) or np.isinf(x))) and
+                     not (isinstance(v, float) and (np.isnan(v) or np.isinf(v))))]
+        
+        if pairs:
+            x_clean, v_clean = zip(*pairs)
+            ax.plot(x_clean, v_clean, 'o-', markersize=4, linewidth=1.5)
+            ax.axhline(y=0, color='k', linestyle='--', alpha=0.3)
+    
+    ax.set_xlabel(xlabel)
+    ax.set_ylabel(ylabel)
+    ax.set_title(f"{title} ({dimensionality.upper()})")
+    ax.grid(True, alpha=0.3)
+    
+    png_bytes = save_plot_to_bytes(fig, format="png")
+    plt.close(fig)
     return fig, png_bytes
 
 

@@ -104,18 +104,39 @@ class SeismicQCAdapter(QCAdapter):
         metrics: QCMetrics,
     ) -> List[QCPlotSpec]:
         """Generate Seismic QC plots."""
-        from .plotter import plot_trace_preview, plot_histogram, plot_spectrum
+        from .plotter import (
+            plot_trace_preview,
+            plot_histogram,
+            plot_spectrum,
+            plot_ray_coverage,
+        )
         
         traces = canonical.get("traces", [])
         plots = []
         
         # Trace preview
         if traces:
-            _, png_bytes = plot_trace_preview(traces, title="Seismic Trace Preview")
+            _, png_bytes = plot_trace_preview(traces, title="Seismic Trace Preview (2D)")
             plots.append(QCPlotSpec(
                 name="qc_plot_trace_preview",
-                title="Seismic Trace Preview",
-                description="Sample of seismic traces",
+                title="Seismic Trace Preview (2D)",
+                description="Sample of seismic traces (2D)",
+                format="png",
+            ))
+        
+        # Ray coverage plot (if sources/receivers available)
+        sources = canonical.get("sources", [])
+        receivers = canonical.get("receivers", [])
+        if sources or receivers:
+            _, png_bytes = plot_ray_coverage(
+                sources,
+                receivers,
+                title="Seismic Ray Coverage (2D)",
+            )
+            plots.append(QCPlotSpec(
+                name="qc_plot_ray_coverage",
+                title="Seismic Ray Coverage (2D)",
+                description="Source-receiver geometry and ray coverage (2D)",
                 format="png",
             ))
         

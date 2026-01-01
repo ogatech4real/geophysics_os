@@ -2,6 +2,12 @@
 1D EM forward model (baseline implementation).
 
 1D layered apparent conductivity/resistivity response approximation.
+
+**IMPORTANT: 3D EM Limitation**
+- This is a 1D forward model only (layered medium)
+- 3D EM requires a real 3D Maxwell solver (full electromagnetic wave propagation)
+- No 3D EM forward model exists in Geophysics OS
+- Do NOT claim 3D EM capability unless a real 3D Maxwell solver is implemented
 """
 
 import numpy as np
@@ -132,9 +138,11 @@ class EM1DForwardModel(ForwardModel):
                     "Simplified skin depth effect",
                 ],
                 "limitations": [
+                    "1D layered model only (NOT 2D or 3D)",
                     "No full EM induction solution",
                     "Simplified frequency response",
                     "Baseline implementation",
+                    "3D EM requires real 3D Maxwell solver (NOT implemented)",
                 ],
             },
         }

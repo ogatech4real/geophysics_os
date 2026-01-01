@@ -128,6 +128,23 @@ def handle_ert_qc(
                     )
                     
                     # Serialize QC summary
+                    # Get spatial metadata from canonical
+                    canonical_data = ingestion_output["canonical"]
+                    spatial_metadata = None
+                    dimensionality = "2d"  # Default for ERT
+                    
+                    if isinstance(canonical_data, dict) and "survey" in canonical_data:
+                        survey = canonical_data["survey"]
+                        if isinstance(survey, dict):
+                            dimensionality = survey.get("dimensionality", "2d")
+                            spatial_metadata = {
+                                "dimensionality": dimensionality,
+                                "crs": survey.get("crs"),
+                                "bounds": survey.get("bounds"),
+                                "topology": survey.get("topology"),
+                                "units": survey.get("units", "m"),
+                            }
+                    
                     qc_summary = {
                         "method": qc_metrics.method,
                         "format": qc_metrics.format,
@@ -145,6 +162,7 @@ def handle_ert_qc(
                         ],
                         "recommendations": qc_metrics.recommendations,
                         "provenance": qc_metrics.provenance,
+                        "spatial": spatial_metadata or {"dimensionality": dimensionality},  # NEW: Explicit spatial metadata
                     }
                     
                     qc_summary_bytes = serialize_qc_result(qc_summary)
@@ -228,6 +246,7 @@ def handle_ert_qc(
                                     "plot_name": plot_spec.name,
                                     "plot_title": plot_spec.title,
                                     "workflow_name": run_row.get("workflow_name", "ert_qc"),
+                                    "dimensionality": dimensionality,  # NEW: Explicit dimensionality
                                     "worker_id": WORKER_ID,
                                     "generated_at": now_iso(),
                                 },

@@ -109,18 +109,25 @@ class GPRQCAdapter(QCAdapter):
         metrics: QCMetrics,
     ) -> List[QCPlotSpec]:
         """Generate GPR QC plots."""
-        from .plotter import plot_trace_preview, plot_histogram
+        from .plotter import plot_radargram, plot_histogram
         
         traces = canonical.get("traces", [])
         plots = []
         
-        # Radargram preview
+        # Radargram (2D)
         if traces:
-            _, png_bytes = plot_trace_preview(traces, title="GPR Radargram Preview")
+            positions = canonical.get("positions", None)
+            time_axis = canonical.get("time_axis", None)
+            _, png_bytes = plot_radargram(
+                traces,
+                positions=positions,
+                time_axis=time_axis,
+                title="GPR Radargram (2D)",
+            )
             plots.append(QCPlotSpec(
                 name="qc_plot_radargram",
-                title="GPR Radargram Preview",
-                description="Sample of GPR traces",
+                title="GPR Radargram (2D)",
+                description="2D GPR radargram showing time vs distance",
                 format="png",
             ))
         

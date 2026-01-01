@@ -93,11 +93,40 @@ class MagneticsQCAdapter(QCAdapter):
         metrics: QCMetrics,
     ) -> List[QCPlotSpec]:
         """Generate Magnetics QC plots."""
-        from .plotter import plot_histogram, plot_scatter
+        from .plotter import plot_histogram, plot_scatter, plot_anomaly_profile
         
         values = canonical.get("values", [])
         coordinates = canonical.get("coordinates", [])
         plots = []
+        
+        # Determine dimensionality (2D or 2.5D)
+        dimensionality = "2d"  # Default
+        if coordinates and len(coordinates) > 0:
+            # Check if y coordinates vary (3D) or are constant (2D/2.5D)
+            y_coords = [c[1] for c in coordinates if len(c) >= 2]
+            if y_coords:
+                y_variance = max(y_coords) - min(y_coords) if y_coords else 0.0
+                if y_variance > 1e-6:
+                    dimensionality = "2.5d"  # Multiple profiles aggregated
+        
+        # Anomaly profile (2D or 2.5D)
+        if coordinates and values and len(coordinates) == len(values):
+            # Extract x positions
+            x_positions = [c[0] for c in coordinates if len(c) >= 1]
+            if x_positions and len(x_positions) == len(values):
+                _, png_bytes = plot_anomaly_profile(
+                    x_positions,
+                    values,
+                    title="Magnetic Anomaly Profile",
+                    ylabel="Magnetic Anomaly (nT)",
+                    dimensionality=dimensionality,
+                )
+                plots.append(QCPlotSpec(
+                    name="qc_plot_anomaly_profile",
+                    title=f"Magnetic Anomaly Profile ({dimensionality.upper()})",
+                    description=f"Magnetic anomaly profile ({dimensionality})",
+                    format="png",
+                ))
         
         # Histogram
         if values:

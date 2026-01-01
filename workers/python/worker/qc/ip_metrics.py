@@ -127,17 +127,34 @@ class IPQCAdapter(QCAdapter):
         metrics: QCMetrics,
     ) -> List[QCPlotSpec]:
         """Generate IP QC plots."""
-        from .plotter import plot_histogram
+        from .plotter import (
+            plot_histogram,
+            plot_chargeability_pseudosection,
+            plot_decay_curve,
+        )
         
         measurements = canonical.get("measurements", [])
         plots = []
         
-        # Chargeability histogram
+        # Chargeability pseudosection (2D)
         chargeabilities = [
             m.get("chargeability", 0.0)
             for m in measurements
             if m.get("chargeability", 0.0) > 0
         ]
+        if chargeabilities and len(chargeabilities) > 0:
+            _, png_bytes = plot_chargeability_pseudosection(
+                measurements,
+                title="Chargeability Pseudosection (2D)",
+            )
+            plots.append(QCPlotSpec(
+                name="qc_plot_chargeability_pseudosection",
+                title="Chargeability Pseudosection (2D)",
+                description="Spatial distribution of chargeability (2D)",
+                format="png",
+            ))
+        
+        # Chargeability histogram
         if chargeabilities:
             _, png_bytes = plot_histogram(
                 chargeabilities,
@@ -148,6 +165,37 @@ class IPQCAdapter(QCAdapter):
                 name="qc_plot_chargeability_histogram",
                 title="Chargeability Distribution",
                 description="Histogram of chargeability values",
+                format="png",
+            ))
+        
+        # Decay curve plot (if time-series data available)
+        # Check if measurements have decay curve data
+        decay_curves = []
+        for m in measurements:
+            decay_data = m.get("decay_curve") or m.get("metadata", {}).get("decay_curve")
+            if decay_data and isinstance(decay_data, dict):
+                time_points = decay_data.get("time", [])
+                voltage_values = decay_data.get("voltage", [])
+                if time_points and voltage_values:
+                    decay_curves.append({
+                        "time": time_points,
+                        "voltage": voltage_values,
+                        "measurement_id": m.get("electrodes", {}),
+                    })
+        
+        # Plot first decay curve as example (or average if multiple)
+        if decay_curves:
+            # Use first decay curve
+            first_curve = decay_curves[0]
+            _, png_bytes = plot_decay_curve(
+                first_curve["time"],
+                first_curve["voltage"],
+                title="IP Decay Curve (Example)",
+            )
+            plots.append(QCPlotSpec(
+                name="qc_plot_decay_curve",
+                title="IP Decay Curve (Example)",
+                description="Example IP decay curve showing voltage vs time",
                 format="png",
             ))
         

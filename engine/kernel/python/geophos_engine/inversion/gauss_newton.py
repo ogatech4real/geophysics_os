@@ -11,6 +11,7 @@ from .misfit import weighted_l2_misfit, compute_residuals
 from .regularization import tikhonov_smoothness, tikhonov_smoothness_gradient
 from .constraints import log_transform, exp_transform, apply_bounds
 from ..types import ModelIdentity
+from ..spatial import create_spatial_metadata, infer_bounds_from_subsurface
 
 
 class GaussNewtonSolver(InversionSolver):
@@ -198,11 +199,50 @@ class GaussNewtonSolver(InversionSolver):
         forward_result_final = forward_model(forward_inputs_final, config.get("forward_config", {}))
         predicted_final = forward_result_final.get("predicted", {})
         
+        # Extract spatial metadata from forward model output (if available)
+        spatial_metadata = None
+        dimensionality = "2d"  # Default
+        mesh_definition = None
+        
+        # Try to get spatial metadata from forward model output
+        if "provenance" in predicted_final and "spatial" in predicted_final["provenance"]:
+            spatial_metadata = predicted_final["provenance"]["spatial"]
+            dimensionality = spatial_metadata.get("dimensionality", "2d")
+        
+        # Build mesh definition from model shape
+        if hasattr(model_final, "shape"):
+            if len(model_final.shape) == 2:
+                # 2D model
+                mesh_definition = {
+                    "type": "grid",
+                    "dimensionality": "2d",
+                    "shape": list(model_final.shape),
+                }
+            elif len(model_final.shape) == 3:
+                # 3D model
+                mesh_definition = {
+                    "type": "voxel",
+                    "dimensionality": "3d",
+                    "shape": list(model_final.shape),
+                }
+        
+        # Create spatial metadata if not present
+        if spatial_metadata is None:
+            # Try to infer from subsurface
+            subsurface = forward_inputs.get("subsurface", {})
+            bounds = infer_bounds_from_subsurface(subsurface, dimensionality)
+            spatial_metadata = create_spatial_metadata(
+                dimensionality=dimensionality,
+                bounds=bounds,
+            )
+        
         # Build output
         return {
             "model_estimate": {
                 "resistivity": model_final.tolist(),
                 "shape": list(model_final.shape) if hasattr(model_final, "shape") else [len(model_final)],
+                "mesh": mesh_definition,  # NEW: Mesh definition
+                "dimensionality": dimensionality,  # NEW: Explicit dimensionality
             },
             "predicted": predicted_final,
             "misfit_history": misfit_history,
@@ -230,6 +270,7 @@ class GaussNewtonSolver(InversionSolver):
                 "method": self.method,
                 "solver_name": self.solver_name,
                 "solver_version": self.solver_version,
+                "spatial": spatial_metadata,  # NEW: Spatial metadata
             },
         }
     
