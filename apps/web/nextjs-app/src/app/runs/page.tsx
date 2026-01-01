@@ -4,7 +4,7 @@ import { TopNav } from "@/components/TopNav";
 import { RunsClient } from "./RunsClient";
 import { GridField } from "@/components/GridField";
 import { motion } from "framer-motion";
-import { useEffect, useState } from "react";
+import { useEffect, useState, Suspense } from "react";
 
 function baseUrl() {
   return process.env.NEXT_PUBLIC_VERCEL_URL
@@ -54,7 +54,9 @@ export default function RunsPage() {
           </div>
         </motion.div>
 
-        <RunsClient initialProjects={projects} initialRuns={runs} />
+        <Suspense fallback={<div className="text-white/70">Loading runs...</div>}>
+          <RunsClient initialProjects={projects} initialRuns={runs} />
+        </Suspense>
       </main>
     </div>
   );
