@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { motion } from "framer-motion";
 
 interface WaveformBackgroundProps {
   intensity?: "low" | "medium" | "high";
@@ -16,19 +15,32 @@ export function WaveformBackground({ intensity = "medium", color = "rgba(34,211,
     if (!canvas) return;
 
     const ctx = canvas.getContext("2d");
+    // Null guard: ensure ctx exists before proceeding
     if (!ctx) return;
 
-    const width = canvas.width = canvas.offsetWidth;
-    const height = canvas.height = canvas.offsetHeight;
+    // TypeScript now knows ctx is non-null after this point
+    // Store in a const to help TypeScript understand it won't change
+    const context: CanvasRenderingContext2D = ctx;
+
+    let animationFrameId: number | null = null;
+    let isActive = true;
+
+    // Set canvas dimensions
+    canvas.width = canvas.offsetWidth;
+    canvas.height = canvas.offsetHeight;
+
+    const width = canvas.width;
+    const height = canvas.height;
 
     let time = 0;
     const amplitude = intensity === "high" ? 40 : intensity === "medium" ? 25 : 15;
     const frequency = 0.02;
     const speed = 0.05;
 
-    function draw() {
-      // ctx is guaranteed to be non-null here due to the check above
-      const context = ctx!;
+    const draw = () => {
+      // Guard: ensure animation is still active
+      if (!isActive) return;
+
       context.clearRect(0, 0, width, height);
       context.strokeStyle = color;
       context.lineWidth = 2;
@@ -59,10 +71,23 @@ export function WaveformBackground({ intensity = "medium", color = "rgba(34,211,
       }
 
       time += speed;
-      requestAnimationFrame(draw);
-    }
+      
+      // Continue animation only if still active
+      if (isActive) {
+        animationFrameId = requestAnimationFrame(draw);
+      }
+    };
 
-    draw();
+    // Start animation
+    animationFrameId = requestAnimationFrame(draw);
+
+    // Cleanup function
+    return () => {
+      isActive = false;
+      if (animationFrameId !== null) {
+        cancelAnimationFrame(animationFrameId);
+      }
+    };
   }, [intensity, color]);
 
   return (
