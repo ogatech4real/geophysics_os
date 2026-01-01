@@ -1,5 +1,4 @@
 # Supabase in Geophysics OS — Operating Guide
-## Authoritative Rules for All Development
 
 This document defines the **non-negotiable rules** for working with Supabase in Geophysics OS. All code changes must respect these contracts.
 

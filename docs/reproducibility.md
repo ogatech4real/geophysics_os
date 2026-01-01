@@ -1,5 +1,4 @@
 # Reproducibility and Scientific Integrity Guide
-
 ## Overview
 
 Geophysics OS is designed for **complete reproducibility** of all computational workflows. This guide explains how to reproduce any run, verify results, and ensure scientific integrity.
