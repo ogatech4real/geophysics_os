@@ -180,17 +180,9 @@ export default function PhysicsPage() {
               >
                 <ScientificCard
                   variant={method.status === "reference" ? "accent" : "default"}
-                  title={
-                    <div className="flex items-center gap-3">
-                      <span className="text-2xl">{method.icon}</span>
-                      <div>
-                        <div className="text-lg font-semibold">{method.fullName}</div>
-                        <div className="text-xs text-white/50 mt-0.5">
-                          {method.status === "reference" ? "Reference-grade implementation" : "Baseline implementation"}
-                        </div>
-                      </div>
-                    </div>
-                  }
+                  title={method.fullName}
+                  subtitle={method.status === "reference" ? "Reference-grade implementation" : "Baseline implementation"}
+                  icon={<span className="text-2xl">{method.icon}</span>}
                   className="cursor-pointer"
                   onClick={() => setExpandedMethod(expandedMethod === method.id ? null : method.id)}
                 >

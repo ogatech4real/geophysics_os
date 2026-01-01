@@ -10,6 +10,7 @@ interface ScientificCardProps extends React.PropsWithChildren {
   className?: string;
   variant?: "default" | "accent" | "subtle";
   icon?: React.ReactNode;
+  onClick?: () => void;
 }
 
 export function ScientificCard({
@@ -19,6 +20,7 @@ export function ScientificCard({
   className,
   variant = "default",
   icon,
+  onClick,
 }: ScientificCardProps) {
   const variants = {
     default: "border-white/10 bg-white/5",
@@ -31,12 +33,14 @@ export function ScientificCard({
       className={cn(
         "group relative rounded-2xl border p-6 backdrop-blur-sm transition-all duration-300",
         "hover:border-white/20 hover:bg-white/8",
+        onClick && "cursor-pointer",
         variants[variant],
         className
       )}
       initial={{ opacity: 0, y: 20 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
+      onClick={onClick}
     >
       {/* Subtle glow on hover */}
       <div
