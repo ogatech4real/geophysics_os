@@ -125,7 +125,7 @@ export async function middleware(req: NextRequest) {
             headers: {
               "X-RateLimit-Limit": limit.toString(),
               "X-RateLimit-Remaining": remaining.toString(),
-              "X-RateLimit-Reset", reset.toString(),
+              "X-RateLimit-Reset": reset.toString(),
             },
           }
         );
