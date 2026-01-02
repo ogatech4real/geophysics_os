@@ -84,39 +84,40 @@ export async function incrementUsage(
     .select()
     .single();
 
-  if (error) {
-    // If record exists, increment
-    const { error: updateError } = await supabase.rpc("increment_usage", {
-      p_user_id: userId,
-      p_day: today,
-      p_limit_type: limitType,
-      p_amount: amount,
-    });
+    if (error) {
+      // If record exists, increment
+      const { error: updateError } = await supabase.rpc("increment_usage", {
+        p_user_id: userId,
+        p_day: today,
+        p_limit_type: limitType,
+        p_amount: amount,
+      });
 
-    if (updateError) {
-      // Fallback: manual increment
-      const { data: current } = await supabase
-        .from("usage_limits")
-        .select(limitType)
-        .eq("user_id", userId)
-        .eq("day", today)
-        .single();
+      if (updateError) {
+        // Fallback: manual increment
+        const { data: current } = await supabase
+          .from("usage_limits")
+          .select("*")
+          .eq("user_id", userId)
+          .eq("day", today)
+          .single();
 
-      const newValue = ((current?.[limitType] as number) ?? 0) + amount;
+        const currentValue = current?.[limitType] as number | undefined;
+        const newValue = (currentValue ?? 0) + amount;
 
-      await supabase
-        .from("usage_limits")
-        .upsert(
-          {
-            user_id: userId,
-            day: today,
-            [limitType]: newValue,
-          },
-          {
-            onConflict: "user_id,day",
-          }
-        );
+        await supabase
+          .from("usage_limits")
+          .upsert(
+            {
+              user_id: userId,
+              day: today,
+              [limitType]: newValue,
+            } as Record<string, any>,
+            {
+              onConflict: "user_id,day",
+            }
+          );
+      }
     }
-  }
 }
 
