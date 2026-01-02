@@ -2,22 +2,51 @@ import { NextResponse } from "next/server";
 import { supabaseServer } from "@/lib/supabase/server";
 import { InterpretationOutputSchema, InterpretationArtifactSchema } from "@/lib/contracts";
 import { z } from "zod";
+import { requireTrustTier } from "@/lib/auth/require-auth";
+import { checkUsageLimit, incrementUsage } from "@/lib/usage/check-limits";
 
 export async function POST(req: Request) {
   const supabase = supabaseServer();
 
-  const { data: authData, error: authErr } = await supabase.auth.getUser();
-  if (authErr || !authData.user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  try {
+    // Use trust tier gate (account age + usage limits), not email verification
+    const user = await requireTrustTier(supabase, 10); // Require 10 min account age
+
+    // Check usage limit before proceeding
+    const { allowed, remaining } = await checkUsageLimit(
+      supabase,
+      user.id,
+      "ai_requests",
+      1
+    );
+
+    if (!allowed) {
+      return NextResponse.json(
+        { error: "Daily AI request limit exceeded", remaining },
+        { status: 429 }
+      );
+    }
 
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) return NextResponse.json({ error: "OPENAI_API_KEY not set" }, { status: 500 });
 
-  const body = await req.json().catch(() => ({}));
-  const run_id = String(body.run_id || "");
-  if (!run_id) return NextResponse.json({ error: "run_id is required" }, { status: 400 });
+    const body = await req.json().catch(() => ({}));
+    const run_id = String(body.run_id || "");
+    if (!run_id) {
+      return NextResponse.json({ error: "run_id is required" }, { status: 400 });
+    }
 
-  const { data: run, error: runErr } = await supabase.from("runs").select("*").eq("id", run_id).single();
-  if (runErr) return NextResponse.json({ error: runErr.message }, { status: 500 });
+    // RLS-protected query: if user doesn't own, returns null
+    const { data: run, error: runErr } = await supabase
+      .from("runs")
+      .select("*")
+      .eq("id", run_id)
+      .single();
+
+    if (runErr || !run) {
+      // Return 404 to avoid resource enumeration
+      return NextResponse.json({ error: "Run not found" }, { status: 404 });
+    }
 
   const { data: artifacts, error: aErr } = await supabase
     .from("artifacts")
@@ -71,7 +100,7 @@ export async function POST(req: Request) {
     
     const bytes = new TextEncoder().encode(JSON.stringify(validatedArtifact, null, 2));
     const bucket = "artifacts";
-    const path = `${authData.user.id}/${run_id}/interpretation/interpretation.json`;
+    const path = `${user.id}/${run_id}/interpretation/interpretation.json`;
 
     const up = await supabase.storage.from(bucket).upload(path, bytes, {
       upsert: true,
@@ -101,9 +130,22 @@ export async function POST(req: Request) {
 
     if (insErr) return NextResponse.json({ error: insErr.message }, { status: 500 });
 
+    // Increment usage after successful call
+    await incrementUsage(supabase, user.id, "ai_requests", 1);
+    // TODO: Track tokens if available from OpenAI response
+
     return NextResponse.json({ interpretation_artifact: inserted }, { status: 201 });
     
   } catch (error) {
+    // Handle trust tier errors
+    if (error instanceof Error && error.message.includes("Account must be at least")) {
+      return NextResponse.json({ error: error.message }, { status: 403 });
+    }
+    
+    // Handle unauthorized
+    if (error instanceof Error && error.message === "Unauthorized") {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
     // Schema validation failed or OpenAI call failed
     if (error instanceof z.ZodError) {
       // Store interpretation_error artifact
@@ -123,7 +165,7 @@ export async function POST(req: Request) {
       };
       
       const errorBytes = new TextEncoder().encode(JSON.stringify(errorArtifact, null, 2));
-      const errorPath = `${authData.user.id}/${run_id}/interpretation/interpretation_error.json`;
+      const errorPath = `${user.id}/${run_id}/interpretation/interpretation_error.json`;
       
       await supabase.storage.from("artifacts").upload(errorPath, errorBytes, {
         upsert: true,
