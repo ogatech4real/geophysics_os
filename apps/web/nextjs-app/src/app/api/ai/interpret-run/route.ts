@@ -137,15 +137,6 @@ export async function POST(req: Request) {
     return NextResponse.json({ interpretation_artifact: inserted }, { status: 201 });
     
   } catch (error) {
-    // Handle trust tier errors
-    if (error instanceof Error && error.message.includes("Account must be at least")) {
-      return NextResponse.json({ error: error.message }, { status: 403 });
-    }
-    
-    // Handle unauthorized
-    if (error instanceof Error && error.message === "Unauthorized") {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
     // Schema validation failed or OpenAI call failed
     if (error instanceof z.ZodError) {
       // Store interpretation_error artifact
@@ -184,7 +175,24 @@ export async function POST(req: Request) {
       { status: 500 }
     );
   }
-
+  } catch (error) {
+    // Handle trust tier errors
+    if (error instanceof Error && error.message.includes("Account must be at least")) {
+      return NextResponse.json({ error: error.message }, { status: 403 });
+    }
+    
+    // Handle unauthorized
+    if (error instanceof Error && error.message === "Unauthorized") {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+    
+    // Handle other errors
+    console.error("AI interpretation error:", error);
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : "Internal server error" },
+      { status: 500 }
+    );
+  }
 }
 
 async function computeArtifactHash(bucket: string, path: string, supabase: any): Promise<string> {
