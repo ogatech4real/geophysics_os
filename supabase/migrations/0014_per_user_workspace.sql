@@ -415,7 +415,14 @@ with check (
 do $$
 begin
   if exists (select 1 from information_schema.tables where table_schema = 'public' and table_name = 'datasets') then
+    -- Drop existing policies first
     drop policy if exists "datasets_rw" on public.datasets;
+    drop policy if exists "datasets_own_select" on public.datasets;
+    drop policy if exists "datasets_own_insert" on public.datasets;
+    drop policy if exists "datasets_own_update" on public.datasets;
+    drop policy if exists "datasets_own_delete" on public.datasets;
+    
+    -- Create new policies
     execute 'create policy "datasets_own_select" on public.datasets
       for select to authenticated
       using (
@@ -451,7 +458,13 @@ end $$;
 do $$
 begin
   if exists (select 1 from information_schema.tables where table_schema = 'public' and table_name = 'ingestions') then
+    -- Drop existing policies first
     drop policy if exists "ingestions_rw" on public.ingestions;
+    drop policy if exists "ingestions_own_select" on public.ingestions;
+    drop policy if exists "ingestions_own_insert" on public.ingestions;
+    drop policy if exists "ingestions_own_update" on public.ingestions;
+    
+    -- Create new policies
     execute 'create policy "ingestions_own_select" on public.ingestions
       for select to authenticated
       using (
