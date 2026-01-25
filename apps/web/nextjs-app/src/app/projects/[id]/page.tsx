@@ -1,16 +1,22 @@
 import { TopNav } from "@/components/TopNav";
 import { NeonCard } from "@/components/NeonCard";
 import { ProjectHubClient } from "./ProjectHubClient";
-
-function baseUrl() {
-  return process.env.NEXT_PUBLIC_VERCEL_URL ? "https://" + process.env.NEXT_PUBLIC_VERCEL_URL : "http://localhost:3000";
-}
+import { supabaseServer } from "@/lib/supabase/server";
 
 async function fetchProject(projectId: string) {
-  const res = await fetch(`${baseUrl()}/api/projects`, { cache: "no-store" });
-  if (!res.ok) return null;
-  const projects = await res.json().catch(() => []);
-  return (projects || []).find((p: any) => p.id === projectId) ?? null;
+  const supabase = supabaseServer();
+  
+  const { data: authData, error: authErr } = await supabase.auth.getUser();
+  if (authErr || !authData.user) return null;
+
+  const { data, error } = await supabase
+    .from("projects")
+    .select("*")
+    .eq("id", projectId)
+    .single();
+
+  if (error || !data) return null;
+  return data;
 }
 
 export default async function ProjectPage({

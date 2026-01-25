@@ -20,7 +20,14 @@ export function CreateProjectForm({ onCreated }: { onCreated: (project: Project)
         body: JSON.stringify({ name, description }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data?.error ?? "Failed to create project");
+      
+      if (!res.ok) {
+        // Handle workspace not found error specifically
+        if (res.status === 404 && data?.error?.includes("workspace")) {
+          throw new Error("Workspace not found. Please refresh the page and try again. If the issue persists, please contact support.");
+        }
+        throw new Error(data?.error ?? "Failed to create project");
+      }
 
       setName("");
       setDescription("");
@@ -28,7 +35,7 @@ export function CreateProjectForm({ onCreated }: { onCreated: (project: Project)
       // ✅ redirect needs the created id
       onCreated(data as Project);
     } catch (e: any) {
-      setErr(e?.message ?? "Error");
+      setErr(e?.message ?? "Error creating project");
     } finally {
       setBusy(false);
     }

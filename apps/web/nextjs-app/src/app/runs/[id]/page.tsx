@@ -8,17 +8,12 @@ import { GridField } from "@/components/GridField";
 import { motion } from "framer-motion";
 import { useEffect, useState } from "react";
 
-function baseUrl() {
-  return process.env.NEXT_PUBLIC_VERCEL_URL
-    ? "https://" + process.env.NEXT_PUBLIC_VERCEL_URL
-    : "http://localhost:3000";
-}
-
 export default function RunDetailsPage({ params }: { params: { id: string } }) {
   const [data, setData] = useState<any>(null);
 
   useEffect(() => {
-    fetch(`${baseUrl()}/api/runs/details?run_id=${params.id}`, { cache: "no-store" })
+    // Use relative URL to avoid CSP violations
+    fetch(`/api/runs/details?run_id=${params.id}`, { cache: "no-store" })
       .then((res) => res.json())
       .then((data) => setData(data))
       .catch(() => setData(null));

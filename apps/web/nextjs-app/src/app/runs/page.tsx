@@ -6,22 +6,17 @@ import { GridField } from "@/components/GridField";
 import { motion } from "framer-motion";
 import { useEffect, useState, Suspense } from "react";
 
-function baseUrl() {
-  return process.env.NEXT_PUBLIC_VERCEL_URL
-    ? "https://" + process.env.NEXT_PUBLIC_VERCEL_URL
-    : "http://localhost:3000";
-}
-
 export default function RunsPage() {
   const [projects, setProjects] = useState<any[]>([]);
   const [runs, setRuns] = useState<any[]>([]);
 
   useEffect(() => {
+    // Use relative URLs to avoid CSP violations
     Promise.all([
-      fetch(`${baseUrl()}/api/projects`, { cache: "no-store" })
+      fetch("/api/projects", { cache: "no-store" })
         .then((res) => res.json())
         .catch(() => []),
-      fetch(`${baseUrl()}/api/runs`, { cache: "no-store" })
+      fetch("/api/runs", { cache: "no-store" })
         .then((res) => res.json())
         .catch(() => []),
     ]).then(([projData, runsData]) => {

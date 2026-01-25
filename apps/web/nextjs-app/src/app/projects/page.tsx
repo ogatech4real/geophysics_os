@@ -11,12 +11,8 @@ export default function ProjectsPage() {
   const [projects, setProjects] = useState<any[]>([]);
 
   useEffect(() => {
-    const base =
-      process.env.NEXT_PUBLIC_VERCEL_URL
-        ? "https://" + process.env.NEXT_PUBLIC_VERCEL_URL
-        : "http://localhost:3000";
-
-    fetch(`${base}/api/projects`, { cache: "no-store" })
+    // Use relative URL to avoid CSP violations
+    fetch("/api/projects", { cache: "no-store" })
       .then((res) => res.json())
       .then((data) => setProjects(data || []))
       .catch(() => setProjects([]));

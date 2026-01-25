@@ -1,17 +1,22 @@
 import { TopNav } from "@/components/TopNav";
 import { NeonCard } from "@/components/NeonCard";
 import { ArtifactPreview } from "@/components/artifacts/ArtifactPreview";
-
-function baseUrl() {
-  return process.env.NEXT_PUBLIC_VERCEL_URL
-    ? "https://" + process.env.NEXT_PUBLIC_VERCEL_URL
-    : "http://localhost:3000";
-}
+import { supabaseServer } from "@/lib/supabase/server";
 
 async function fetchArtifact(id: string) {
-  const res = await fetch(`${baseUrl()}/api/artifacts?id=${id}`, { cache: "no-store" });
-  if (!res.ok) return null;
-  return res.json();
+  const supabase = supabaseServer();
+  
+  const { data: authData, error: authErr } = await supabase.auth.getUser();
+  if (authErr || !authData.user) return null;
+
+  const { data, error } = await supabase
+    .from("artifacts")
+    .select("*")
+    .eq("id", id)
+    .single();
+
+  if (error || !data) return null;
+  return data;
 }
 
 export default async function ArtifactPage({ params }: { params: { id: string } }) {

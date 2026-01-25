@@ -6,17 +6,12 @@ import { GridField } from "@/components/GridField";
 import { motion } from "framer-motion";
 import { useEffect, useState } from "react";
 
-function baseUrl() {
-  return process.env.NEXT_PUBLIC_VERCEL_URL
-    ? "https://" + process.env.NEXT_PUBLIC_VERCEL_URL
-    : "http://localhost:3000";
-}
-
 export default function DatasetsPage() {
   const [datasets, setDatasets] = useState<any[]>([]);
 
   useEffect(() => {
-    fetch(`${baseUrl()}/api/datasets`, { cache: "no-store" })
+    // Use relative URL to avoid CSP violations
+    fetch("/api/datasets", { cache: "no-store" })
       .then((res) => res.json())
       .then((data) => setDatasets(data || []))
       .catch(() => setDatasets([]));
