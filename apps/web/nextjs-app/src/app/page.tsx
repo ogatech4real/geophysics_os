@@ -47,7 +47,7 @@ export default function HomePage() {
             </p>
             <div className="flex flex-wrap gap-4">
               <Link
-                href="/login?intent=signup"
+                href="/login"
                 className="group relative rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-6 py-3 text-sm font-medium text-cyan-300/90 hover:bg-cyan-500/15 hover:border-cyan-500/40 transition-all duration-200"
               >
                 <span className="relative z-10">Start Investigation</span>

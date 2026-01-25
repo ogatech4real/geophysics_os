@@ -53,9 +53,10 @@ export function CreateRunForm({
 
       <div className="mt-3 grid gap-3">
         <select
-          className="w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm outline-none"
+          className="w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-white/90 outline-none focus:border-white/20"
           value={projectId}
           onChange={(e) => setProjectId(e.target.value)}
+          style={{ colorScheme: 'dark' }}
         >
           {projects.map((p) => (
             <option key={p.id} value={p.id}>
@@ -65,9 +66,10 @@ export function CreateRunForm({
         </select>
 
         <select
-          className="w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm outline-none"
+          className="w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-white/90 outline-none focus:border-white/20"
           value={workflow}
           onChange={(e) => setWorkflow(e.target.value)}
+          style={{ colorScheme: 'dark' }}
         >
           <option value="ert_ip_placeholder">ERT/IP (placeholder)</option>
           <option value="seismic_placeholder">Seismic (placeholder)</option>
@@ -75,7 +77,7 @@ export function CreateRunForm({
         </select>
 
         <textarea
-          className="w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs font-mono outline-none"
+          className="w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs font-mono text-white/90 placeholder:text-white/40 outline-none focus:border-white/20"
           rows={7}
           value={configText}
           onChange={(e) => setConfigText(e.target.value)}

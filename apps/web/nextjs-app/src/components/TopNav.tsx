@@ -15,10 +15,10 @@ export function TopNav() {
           <Link href="/physics" className="text-white/70 hover:text-white">Physics</Link>
 
           <Link
-            href="/login?intent=signup"
+            href="/login"
             className="rounded-xl border border-white/10 bg-white/10 px-3 py-1.5 text-white/85 hover:bg-white/15"
           >
-            Get started
+            Sign in
           </Link>
         </div>
       </div>

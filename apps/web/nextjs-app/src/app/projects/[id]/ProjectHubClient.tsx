@@ -117,9 +117,10 @@ export function ProjectHubClient({ projectId }: { projectId: string }) {
           <div>
             <label className="text-xs text-white/60">Method</label>
             <select
-              className="mt-1 w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm"
+              className="mt-1 w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-white/90 focus:border-white/20 focus:outline-none"
               value={method}
               onChange={(e) => setMethod(e.target.value as Method)}
+              style={{ colorScheme: 'dark' }}
             >
               <option value="ert">ERT / IP</option>
               <option value="seismic">Seismic</option>
@@ -132,7 +133,7 @@ export function ProjectHubClient({ projectId }: { projectId: string }) {
           <div>
             <label className="text-xs text-white/60">Format</label>
             <input
-              className="mt-1 w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm"
+              className="mt-1 w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-white/90 placeholder:text-white/40 focus:border-white/20 focus:outline-none"
               value={format}
               onChange={(e) => setFormat(e.target.value)}
               placeholder="auto-detect / syscal / segy / etc"

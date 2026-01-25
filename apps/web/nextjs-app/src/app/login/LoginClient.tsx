@@ -1,25 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useEffect, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/browser";
 import { NeonCard } from "@/components/NeonCard";
 
 export default function LoginClient() {
   const supabase = supabaseBrowser();
-  const params = useSearchParams();
-
-  const intent = (params.get("intent") ?? "login").toLowerCase();
-  const isSignup = intent === "signup";
-
-  const title = useMemo(() => (isSignup ? "Get started" : "Welcome back"), [isSignup]);
-  const subtitle = useMemo(
-    () =>
-      isSignup
-        ? "Enter your email to create your account and access your workspace."
-        : "Enter your email to access your projects and run history.",
-    [isSignup]
-  );
 
   const [email, setEmail] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
@@ -54,18 +40,20 @@ export default function LoginClient() {
       return;
     }
 
-    setMsg("Sign-in link sent. Check your inbox (and spam folder).");
+    setMsg("Link sent! Check your inbox (and spam folder).");
     setCooldown(12);
   }
 
   return (
-    <NeonCard title={title}>
-      <p className="text-sm text-white/70">{subtitle}</p>
+    <NeonCard title="Sign in to Geophysics OS">
+      <p className="text-sm text-white/70">
+        Enter your email to continue. We'll send you a secure link—no password needed.
+      </p>
 
       <div className="mt-5">
         <label className="text-xs text-white/60">Email address</label>
         <input
-          className="mt-1 w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm outline-none focus:border-white/20"
+          className="mt-1 w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-white/90 placeholder:text-white/40 outline-none focus:border-white/20"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           placeholder="you@domain.com"
@@ -82,17 +70,8 @@ export default function LoginClient() {
           disabled={disabled}
           className="mt-4 w-full rounded-xl border border-white/10 bg-white/10 px-4 py-2 text-sm hover:bg-white/15 disabled:opacity-50"
         >
-          {disabled ? `Link sent (retry in ${cooldown}s)` : "Email me a sign-in link"}
+          {disabled ? `Link sent (retry in ${cooldown}s)` : "Continue with email"}
         </button>
-
-        <div className="mt-3 flex items-center justify-between text-xs text-white/60">
-          <a className="underline hover:text-white/80" href="/login?intent=signup">
-            First time? Get started
-          </a>
-          <a className="underline hover:text-white/80" href="/login?intent=login">
-            Returning? Sign in
-          </a>
-        </div>
 
         {msg ? <div className="mt-3 text-xs text-emerald-300/80">{msg}</div> : null}
         {err ? <div className="mt-3 text-xs text-red-300/80">{err}</div> : null}
