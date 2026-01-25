@@ -13,7 +13,7 @@ function workflowFor(method: Method) {
   if (method === "seismic") return "seismic_qc";
   if (method === "magnetics") return "mag_qc";
   if (method === "gpr") return "gpr_qc";
-  return "gravity_qc";
+  return "grav_qc"; // FIX: Changed from "gravity_qc" to match worker registry
 }
 
 export function ProjectHubClient({ projectId }: { projectId: string }) {

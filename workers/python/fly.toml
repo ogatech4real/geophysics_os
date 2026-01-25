@@ -1,0 +1,25 @@
+# Fly.io configuration for Geophysics OS Python Worker
+# Background worker that processes jobs from Supabase
+
+app = "geophysics-os-worker"
+primary_region = "iad"  # Change to your preferred region
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  # Environment variables set via: fly secrets set KEY=value
+  # See README_DEPLOYMENT.md for required variables
+
+# Background worker process
+[processes]
+  app = "python -m worker.main"
+
+[[vm]]
+  cpu_kind = "shared"
+  cpus = 1
+  memory_mb = 512
+
+# Keep machine running (background worker)
+[deploy]
+  strategy = "immediate"
