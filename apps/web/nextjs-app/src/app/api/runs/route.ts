@@ -33,8 +33,10 @@ export async function POST(req: Request) {
   const { hashConfig } = await import("@/lib/utils/hashing");
   const config_hash = hashConfig(config);
 
-  const { data: ws, error: wsErr } = await supabase.rpc("current_workspace_id");
+  // FIX: Use get_user_workspace_id() instead of current_workspace_id()
+  const { data: ws, error: wsErr } = await supabase.rpc("get_user_workspace_id");
   if (wsErr) return NextResponse.json({ error: wsErr.message }, { status: 500 });
+  if (!ws) return NextResponse.json({ error: "User workspace not found. Please ensure you have completed signup." }, { status: 404 });
 
   // Get workflow version from registry
   const { Workflows } = await import("@/lib/workflows/registry");
