@@ -1,23 +1,25 @@
 /**
  * Post-signup handler: Create workspace for new user
  * Call this after Supabase auth signup completes
+ * Uses admin client to bypass RLS for workspace creation
  */
 
 import { NextResponse } from "next/server";
 import { supabaseServer } from "@/lib/supabase/server";
+import { supabaseAdmin } from "@/lib/supabase/admin";
 import { requireAuth } from "@/lib/auth/require-auth";
-import { createUserWorkspace } from "@/lib/auth/create-workspace";
 import { logSecurityEvent } from "@/lib/audit/log-event";
 
 export async function POST(req: Request) {
   const supabase = supabaseServer();
+  const admin = supabaseAdmin();
 
   try {
     // User must be authenticated (just signed up)
     const user = await requireAuth(supabase);
 
-    // Check if workspace already exists (idempotent)
-    const { data: existing } = await supabase
+    // Check if workspace already exists (idempotent) - use admin to bypass RLS
+    const { data: existing } = await admin
       .from("user_workspaces")
       .select("workspace_id")
       .eq("user_id", user.id)
@@ -31,21 +33,49 @@ export async function POST(req: Request) {
       );
     }
 
-    // Create workspace for new user
-    const { workspaceId } = await createUserWorkspace(supabase, user.id);
+    // Create workspace for new user using admin client (bypasses RLS)
+    const { data: workspace, error: workspaceError } = await admin
+      .from("workspace")
+      .insert({
+        name: `user-workspace-${user.id}`,
+      })
+      .select("id")
+      .single();
+
+    if (workspaceError) {
+      throw new Error(`Failed to create workspace: ${workspaceError.message}`);
+    }
+
+    if (!workspace) {
+      throw new Error("Workspace creation returned no data");
+    }
+
+    // Link user to workspace using admin client
+    const { error: linkError } = await admin.from("user_workspaces").insert({
+      user_id: user.id,
+      workspace_id: workspace.id,
+    });
+
+    if (linkError) {
+      // If link already exists, that's ok (idempotent)
+      if (linkError.code !== "23505") {
+        // 23505 is unique violation (already exists)
+        throw new Error(`Failed to link workspace: ${linkError.message}`);
+      }
+    }
 
     // Log security event
     await logSecurityEvent(
       supabase,
       "user_signup",
       "signup",
-      { workspaceId },
+      { workspaceId: workspace.id },
       user.id,
-      workspaceId,
+      workspace.id,
       req
     );
 
-    return NextResponse.json({ workspaceId }, { status: 201 });
+    return NextResponse.json({ workspaceId: workspace.id }, { status: 201 });
   } catch (error) {
     console.error("Post-signup error:", error);
     return NextResponse.json(
