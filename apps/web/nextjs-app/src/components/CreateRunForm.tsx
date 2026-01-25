@@ -53,27 +53,27 @@ export function CreateRunForm({
 
       <div className="mt-3 grid gap-3">
         <select
-          className="w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-white/90 outline-none focus:border-white/20"
+          className="w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-white/90 outline-none focus:border-white/20 [&>option]:bg-gray-900 [&>option]:text-white"
           value={projectId}
           onChange={(e) => setProjectId(e.target.value)}
           style={{ colorScheme: 'dark' }}
         >
           {projects.map((p) => (
-            <option key={p.id} value={p.id}>
+            <option key={p.id} value={p.id} className="bg-gray-900 text-white">
               {p.name}
             </option>
           ))}
         </select>
 
         <select
-          className="w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-white/90 outline-none focus:border-white/20"
+          className="w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-white/90 outline-none focus:border-white/20 [&>option]:bg-gray-900 [&>option]:text-white"
           value={workflow}
           onChange={(e) => setWorkflow(e.target.value)}
           style={{ colorScheme: 'dark' }}
         >
-          <option value="ert_ip_placeholder">ERT/IP (placeholder)</option>
-          <option value="seismic_placeholder">Seismic (placeholder)</option>
-          <option value="mag_grav_placeholder">Mag/Grav (placeholder)</option>
+          <option value="ert_ip_placeholder" className="bg-gray-900 text-white">ERT/IP (placeholder)</option>
+          <option value="seismic_placeholder" className="bg-gray-900 text-white">Seismic (placeholder)</option>
+          <option value="mag_grav_placeholder" className="bg-gray-900 text-white">Mag/Grav (placeholder)</option>
         </select>
 
         <textarea

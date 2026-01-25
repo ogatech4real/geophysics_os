@@ -117,16 +117,16 @@ export function ProjectHubClient({ projectId }: { projectId: string }) {
           <div>
             <label className="text-xs text-white/60">Method</label>
             <select
-              className="mt-1 w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-white/90 focus:border-white/20 focus:outline-none"
+              className="mt-1 w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-white/90 focus:border-white/20 focus:outline-none [&>option]:bg-gray-900 [&>option]:text-white"
               value={method}
               onChange={(e) => setMethod(e.target.value as Method)}
               style={{ colorScheme: 'dark' }}
             >
-              <option value="ert">ERT / IP</option>
-              <option value="seismic">Seismic</option>
-              <option value="magnetics">Magnetics</option>
-              <option value="gpr">GPR</option>
-              <option value="gravity">Gravity</option>
+              <option value="ert" className="bg-gray-900 text-white">ERT / IP</option>
+              <option value="seismic" className="bg-gray-900 text-white">Seismic</option>
+              <option value="magnetics" className="bg-gray-900 text-white">Magnetics</option>
+              <option value="gpr" className="bg-gray-900 text-white">GPR</option>
+              <option value="gravity" className="bg-gray-900 text-white">Gravity</option>
             </select>
           </div>
 
