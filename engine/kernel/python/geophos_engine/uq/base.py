@@ -13,21 +13,15 @@ from ..types import ModelIdentity
 class UQResult:
     """Uncertainty quantification result."""
     
-    # Parameter uncertainties
+    # Required fields (no defaults)
     parameter_uncertainties: Dict[str, Any]  # e.g., {"resistivity": {"mean": [...], "std": [...], "covariance": [...]}}
-    
-    # Prediction uncertainties
-    prediction_uncertainties: Optional[Dict[str, Any]] = None  # Uncertainties in predicted observables
-    
-    # Sensitivity information
-    sensitivities: Optional[Dict[str, Any]] = None  # Parameter sensitivity matrices
-    
-    # Method metadata
     method: str  # e.g., "linearized", "bootstrap", "monte_carlo"
     method_version: str
-    seed: Optional[int] = None  # Random seed if stochastic method used
     
-    # Diagnostics
+    # Optional fields (with defaults - must come after required fields)
+    prediction_uncertainties: Optional[Dict[str, Any]] = None  # Uncertainties in predicted observables
+    sensitivities: Optional[Dict[str, Any]] = None  # Parameter sensitivity matrices
+    seed: Optional[int] = None  # Random seed if stochastic method used
     diagnostics: Dict[str, Any] = None  # Convergence, conditioning, etc.
 
 

@@ -6,7 +6,18 @@
 
 ## ✅ Issues Fixed
 
-### 1. **AttributeError: Property 'method' has no setter** ✅ FIXED
+### 1. **TypeError: non-default argument 'method' follows default argument** ✅ FIXED
+**Files:**
+- `engine/kernel/python/geophos_engine/artifacts/unified.py` (VolumeArtifactConfig)
+- `engine/kernel/python/geophos_engine/uq/base.py` (UQResult)
+
+**Issue:** In Python dataclasses, fields without defaults must come before fields with defaults. Both dataclasses had `method` (no default) after fields with defaults.
+
+**Fix:** 
+- `VolumeArtifactConfig`: Moved `method` before `field_units` (which has default `None`)
+- `UQResult`: Moved `method` and `method_version` before optional fields
+
+### 2. **AttributeError: Property 'method' has no setter** ✅ FIXED
 **Files:**
 - `engine/kernel/python/geophos_engine/inversion/regularized_lsqr.py` (line 48)
 - `engine/kernel/python/geophos_engine/inversion/gauss_newton_3d.py` (line 42)

@@ -7,28 +7,40 @@
 
 ## ✅ Files Modified
 
-### 1. `engine/kernel/python/geophos_engine/inversion/regularized_lsqr.py`
+### 1. `engine/kernel/python/geophos_engine/artifacts/unified.py` ⚠️ CURRENT ERROR
+**Fix:** Reordered dataclass fields - moved `method` before `field_units`
+- **Issue:** `TypeError: non-default argument 'method' follows default argument`
+- **Reason:** In Python dataclasses, fields without defaults must come before fields with defaults
+- **Status:** ✅ Fixed - `method` now comes before `field_units` (which has default `None`)
+
+### 2. `engine/kernel/python/geophos_engine/uq/base.py` ⚠️ CURRENT ERROR
+**Fix:** Reordered dataclass fields - moved `method` and `method_version` before optional fields
+- **Issue:** `TypeError: non-default argument 'method' follows default argument`
+- **Reason:** In Python dataclasses, fields without defaults must come before fields with defaults
+- **Status:** ✅ Fixed - `method` and `method_version` now come before optional fields
+
+### 3. `engine/kernel/python/geophos_engine/inversion/regularized_lsqr.py` ✅ FIXED (Previous)
 **Fix:** Removed `self.method = method` (line 48)
 - **Reason:** `method` is a read-only `@property` in base class
 - **Status:** ✅ Fixed - Comment added explaining the property
 
-### 2. `engine/kernel/python/geophos_engine/inversion/gauss_newton_3d.py`
+### 4. `engine/kernel/python/geophos_engine/inversion/gauss_newton_3d.py` ✅ FIXED (Previous)
 **Fix:** Removed `self.method = method` (line 42)
 - **Reason:** `method` is a read-only `@property` in base class
 - **Status:** ✅ Fixed - Comment added explaining the property
 
-### 3. `engine/kernel/python/geophos_engine/inversion/regularization.py`
+### 5. `engine/kernel/python/geophos_engine/inversion/regularization.py` ✅ FIXED (Previous)
 **Fix:** Changed `Optional[n.ndarray]` to `Optional[np.ndarray]` (line 159)
 - **Reason:** Typo - `n` is not defined, should be `np`
 - **Status:** ✅ Fixed
 
-### 4. `engine/kernel/python/geophos_engine/forward/ert_2d.py`
+### 6. `engine/kernel/python/geophos_engine/forward/ert_2d.py` ✅ FIXED (Previous)
 **Fix:** Removed extra closing parenthesis (line 78)
 - **Before:** `resistivity.get("values", np.ones((nz, nx)) * 10.0))`
 - **After:** `resistivity.get("values", np.ones((nz, nx)) * 10.0)`
 - **Status:** ✅ Fixed
 
-### 5. All Forward Model Files (12 files)
+### 7. All Forward Model Files (12 files) ✅ FIXED (Previous)
 **Fix:** Changed relative imports from `from ...types` to `from ..types`
 - **Files:**
   - `forward/base.py`
@@ -49,6 +61,7 @@
 
 ## ✅ Verification Results
 
+- ✅ No dataclass field ordering issues (all required fields before optional)
 - ✅ No attempts to set read-only properties
 - ✅ No incorrect relative imports (`from ...` → `from ..`)
 - ✅ No numpy typos (`n.ndarray` → `np.ndarray`)
@@ -60,8 +73,9 @@
 ## 📝 Commit Message
 
 ```
-Fix engine code: property setters, imports, syntax errors
+Fix engine code: dataclass field ordering, property setters, imports, syntax errors
 
+- Fix dataclass field ordering in VolumeArtifactConfig and UQResult
 - Remove self.method assignments (read-only property)
 - Fix relative imports (from ... to ..)
 - Fix syntax error in ert_2d.py (unmatched parenthesis)
@@ -78,14 +92,18 @@ All fixes are implemented and verified. You can now:
 
 ```bash
 # Stage all engine fixes
-git add engine/kernel/python/geophos_engine/
+git add engine/kernel/python/geophos_engine/artifacts/unified.py
+git add engine/kernel/python/geophos_engine/uq/base.py
+git add engine/kernel/python/geophos_engine/inversion/regularized_lsqr.py
+git add engine/kernel/python/geophos_engine/inversion/gauss_newton_3d.py
 
-# Stage audit report
+# Stage audit reports
 git add ENGINE_AUDIT_REPORT.md ENGINE_FIXES_SUMMARY.md
 
 # Commit
-git commit -m "Fix engine code: property setters, imports, syntax errors
+git commit -m "Fix engine code: dataclass field ordering, property setters, imports, syntax errors
 
+- Fix dataclass field ordering in VolumeArtifactConfig and UQResult
 - Remove self.method assignments (read-only property)
 - Fix relative imports (from ... to ..)
 - Fix syntax error in ert_2d.py (unmatched parenthesis)

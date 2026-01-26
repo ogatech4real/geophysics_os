@@ -22,18 +22,18 @@ class VolumeArtifactConfig:
     
     Standardized configuration that works for any 3D method.
     """
-    # Volume data
+    # Volume data (required fields - no defaults)
     volume_data: np.ndarray  # 3D array (nz, ny, nx)
     x_coords: np.ndarray  # X coordinates (1D, length nx)
     y_coords: np.ndarray  # Y coordinates (1D, length ny)
     z_coords: np.ndarray  # Z coordinates (1D, length nz)
     
-    # Field information
+    # Field information (required fields - no defaults)
     field_name: str  # e.g., "density", "susceptibility", "resistivity", "chargeability"
-    field_units: Optional[str] = None  # e.g., "g/cm³", "nT", "Ohm-m", "mV/V"
-    
-    # Method information
     method: str  # "gravity", "magnetics", "ert", "ip", etc.
+    
+    # Optional fields (with defaults - must come after required fields)
+    field_units: Optional[str] = None  # e.g., "g/cm³", "nT", "Ohm-m", "mV/V"
     dimensionality: str = "3d"  # Always "3d" for volumes
     
     # Spatial metadata
