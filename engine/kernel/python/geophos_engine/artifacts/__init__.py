@@ -14,6 +14,7 @@ from .unified import (
     generate_3d_artifacts,
     VolumeArtifactConfig,
     validate_3d_volume_data,
+    create_artifact_specs_from_result,
 )
 
 __all__ = [
@@ -24,4 +25,5 @@ __all__ = [
     "generate_3d_artifacts",
     "VolumeArtifactConfig",
     "validate_3d_volume_data",
+    "create_artifact_specs_from_result",
 ]
