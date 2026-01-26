@@ -57,6 +57,7 @@ def validate_environment() -> None:
         
         # Optional variables (will use defaults if not set)
         get_optional_env("WORKER_ID", f"worker-{uuid.uuid4()}")
+        get_optional_env("WORKER_VERSION", "0.1.0")
         get_optional_env("ENGINE_VERSION", "dev")
         
     except RuntimeError:
@@ -69,5 +70,6 @@ def validate_environment() -> None:
 SUPABASE_URL = get_required_env("SUPABASE_URL").rstrip("/")
 SERVICE_ROLE_KEY = get_required_env("SUPABASE_SERVICE_ROLE_KEY")
 WORKER_ID = get_optional_env("WORKER_ID", f"worker-{uuid.uuid4()}")
+WORKER_VERSION = get_optional_env("WORKER_VERSION", "0.1.0")
 ENGINE_VERSION = get_optional_env("ENGINE_VERSION", "dev")
 

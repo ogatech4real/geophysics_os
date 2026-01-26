@@ -41,10 +41,21 @@ from .logging import get_logger
 from .health import start_health_server
 
 # Environment (centralized config with validation)
-from .config import SUPABASE_URL, SERVICE_ROLE_KEY, WORKER_ID, ENGINE_VERSION, validate_environment
+from .config import SUPABASE_URL, SERVICE_ROLE_KEY, WORKER_ID, WORKER_VERSION, ENGINE_VERSION, validate_environment
 
 # Logger
 logger = get_logger()
+
+# Module-level metrics (shared across functions)
+_metrics = {
+    "jobs_locked_count": 0,
+    "jobs_succeeded_count": 0,
+    "jobs_failed_count": 0,
+    "jobs_retried_count": 0,
+    "artifact_upload_failures": 0,
+    "artifacts_created_count": 0,
+    "last_job_processed_at": None,
+}
 
 # API endpoints
 REST = f"{SUPABASE_URL}/rest/v1"
@@ -194,6 +205,76 @@ def select(table: str, filters: Dict[str, Any], columns: str = "*"):
             raise PermanentError(f"Select {table} failed: {e}") from e
 
 
+def rpc_get_queue_metrics():
+    """Get queue metrics (age, count) via RPC function."""
+    try:
+        r = requests.post(
+            f"{RPC}/get_queue_age_alert",
+            headers=HEADERS,
+            data=json.dumps({"threshold_seconds": 86400}),  # 24 hours (just to get metrics)
+            timeout=10,
+        )
+        r.raise_for_status()
+        rows = r.json()
+        if rows:
+            return rows[0]
+        return {"queued_jobs_count": 0, "oldest_queue_age_seconds": 0, "alert": False}
+    except requests.RequestException:
+        # Non-fatal - return defaults
+        return {"queued_jobs_count": 0, "oldest_queue_age_seconds": 0, "alert": False}
+
+
+def get_queue_metrics_direct():
+    """Get queue metrics by direct query (fallback if RPC not available)."""
+    try:
+        # Get queued jobs count and oldest job
+        r = requests.get(
+            f"{REST}/jobs?select=id,created_at,status&status=eq.queued&order=created_at.asc&limit=1",
+            headers=HEADERS,
+            timeout=10,
+        )
+        r.raise_for_status()
+        queued_jobs = r.json()
+        
+        # Count all queued jobs
+        r_count = requests.get(
+            f"{REST}/jobs?select=id&status=eq.queued",
+            headers=HEADERS,
+            timeout=10,
+        )
+        r_count.raise_for_status()
+        queued_count = len(r_count.json())
+        
+        # Calculate queue age
+        if queued_jobs and len(queued_jobs) > 0:
+            oldest_created = datetime.fromisoformat(queued_jobs[0]["created_at"].replace("Z", "+00:00"))
+            queue_age = int((datetime.now(timezone.utc) - oldest_created).total_seconds())
+        else:
+            queue_age = 0
+        
+        # Get running jobs count
+        r_running = requests.get(
+            f"{REST}/jobs?select=id&status=eq.running",
+            headers=HEADERS,
+            timeout=10,
+        )
+        r_running.raise_for_status()
+        running_count = len(r_running.json())
+        
+        return {
+            "queued_jobs_count": queued_count,
+            "oldest_queue_age_seconds": queue_age,
+            "running_jobs_count": running_count,
+        }
+    except requests.RequestException:
+        # Non-fatal - return defaults
+        return {
+            "queued_jobs_count": 0,
+            "oldest_queue_age_seconds": 0,
+            "running_jobs_count": 0,
+        }
+
+
 def sha256_bytes(b: bytes) -> str:
     """Compute SHA-256 hash of bytes."""
     return hashlib.sha256(b).hexdigest()
@@ -318,6 +399,13 @@ def create_artifact(
         )
         
         # Insert artifact row (DB uniqueness constraint prevents duplicates)
+        # Inject worker_version and engine_version into metadata
+        artifact_metadata = validated["metadata"].copy() if validated.get("metadata") else {}
+        artifact_metadata.update({
+            "worker_version": WORKER_VERSION,
+            "engine_version": ENGINE_VERSION,
+        })
+        
         try:
             artifact = insert("artifacts", {
                 "workspace_id": workspace_id,
@@ -328,7 +416,7 @@ def create_artifact(
                 "bucket": validated["bucket"],
                 "path": validated["path"],
                 "content_sha256": content_hash,
-                "metadata": validated["metadata"],
+                "metadata": artifact_metadata,
             })
             
             artifact_id = artifact[0]["id"]
@@ -345,6 +433,8 @@ def create_artifact(
             return artifact_id
             
         except requests.HTTPError as e:
+            # Track artifact upload failures
+            _metrics["artifact_upload_failures"] += 1
             # Check if it's a uniqueness violation (race condition)
             if e.response and e.response.status_code == 409:
                 # Conflict - artifact already exists (concurrent worker)
@@ -540,10 +630,11 @@ def process_job(job: Dict[str, Any], attempt: int) -> None:
     start_time = time.time()
     
     try:
-        # Mark run as running
+        # Mark run as running and set worker version
         patch("runs", {"id": run_id}, {
             "status": "running",
             "started_at": now_iso(),
+            "worker_version": WORKER_VERSION,
         })
         
         # Fetch run row with ALL required fields (single query)
@@ -608,6 +699,10 @@ def process_job(job: Dict[str, Any], attempt: int) -> None:
                 "finished_at": now_iso(),
             })
             
+            # Update metrics
+            _metrics["jobs_succeeded_count"] += 1
+            _metrics["artifacts_created_count"] += len(artifact_ids)
+            
             logger.info(
                 "job_completed",
                 job_id=job_id,
@@ -626,6 +721,9 @@ def process_job(job: Dict[str, Any], attempt: int) -> None:
                 "status": "failed",
                 "finished_at": now_iso(),
             })
+            
+            # Update metrics
+            _metrics["jobs_failed_count"] += 1
             
             logger.error(
                 "job_failed",
@@ -674,6 +772,7 @@ def process_job(job: Dict[str, Any], attempt: int) -> None:
         if attempt < max_attempts:
             # Schedule retry with backoff
             next_run_at = compute_next_run_at(attempt)
+            _metrics["jobs_retried_count"] += 1
             try:
                 patch("jobs", {"id": job_id}, {
                     "status": "queued",
@@ -803,12 +902,27 @@ def main():
     
     logger.info("worker_started", engine_version=ENGINE_VERSION)
     
+    # Metrics tracking
     heartbeat_counter = 0
+    worker_start_time = time.time()
+    
+    # Reset module-level metrics
+    _metrics.update({
+        "jobs_locked_count": 0,
+        "jobs_succeeded_count": 0,
+        "jobs_failed_count": 0,
+        "jobs_retried_count": 0,
+        "artifact_upload_failures": 0,
+        "artifacts_created_count": 0,
+        "last_job_processed_at": None,
+    })
     
     while True:
         job = None
         try:
             job = rpc_lock_next_job()
+            if job:
+                _metrics["jobs_locked_count"] += 1
         except Exception as e:
             logger.error("lock_next_job_failed", error=e)
             time.sleep(3)
@@ -818,7 +932,63 @@ def main():
             # Heartbeat every 10 iterations
             heartbeat_counter += 1
             if heartbeat_counter >= 10:
-                logger.heartbeat()
+                # Collect queue metrics
+                try:
+                    queue_metrics = get_queue_metrics_direct()
+                    
+                    # Calculate worker uptime
+                    uptime_seconds = int(time.time() - worker_start_time)
+                    
+                    # Log metrics
+                    logger.info(
+                        "heartbeat",
+                        queue_age_seconds=queue_metrics.get("oldest_queue_age_seconds", 0),
+                        queued_jobs_count=queue_metrics.get("queued_jobs_count", 0),
+                        running_jobs_count=queue_metrics.get("running_jobs_count", 0),
+                        jobs_locked_count=_metrics["jobs_locked_count"],
+                        jobs_succeeded_count=_metrics["jobs_succeeded_count"],
+                        jobs_failed_count=_metrics["jobs_failed_count"],
+                        jobs_retried_count=_metrics["jobs_retried_count"],
+                        artifacts_created_count=_metrics["artifacts_created_count"],
+                        artifact_upload_failures=_metrics["artifact_upload_failures"],
+                        worker_uptime_seconds=uptime_seconds,
+                    )
+                    
+                    # Store metrics in database (non-blocking, don't fail if this fails)
+                    try:
+                        insert("worker_metrics", {
+                            "worker_id": WORKER_ID,
+                            "queue_age_seconds": queue_metrics.get("oldest_queue_age_seconds"),
+                            "queued_jobs_count": queue_metrics.get("queued_jobs_count", 0),
+                            "running_jobs_count": queue_metrics.get("running_jobs_count", 0),
+                            "jobs_locked_count": _metrics["jobs_locked_count"],
+                            "jobs_succeeded_count": _metrics["jobs_succeeded_count"],
+                            "jobs_failed_count": _metrics["jobs_failed_count"],
+                            "jobs_retried_count": _metrics["jobs_retried_count"],
+                            "artifact_upload_failures": _metrics["artifact_upload_failures"],
+                            "artifacts_created_count": _metrics["artifacts_created_count"],
+                            "worker_uptime_seconds": uptime_seconds,
+                            "last_job_processed_at": _metrics["last_job_processed_at"],
+                            "engine_version": ENGINE_VERSION,
+                            "worker_version": WORKER_VERSION,
+                        })
+                    except Exception as e:
+                        # Non-fatal - log but continue
+                        logger.warning("metrics_store_failed", error=str(e))
+                    
+                    # Reset counters for next interval
+                    _metrics["jobs_locked_count"] = 0
+                    _metrics["jobs_succeeded_count"] = 0
+                    _metrics["jobs_failed_count"] = 0
+                    _metrics["jobs_retried_count"] = 0
+                    _metrics["artifact_upload_failures"] = 0
+                    _metrics["artifacts_created_count"] = 0
+                    
+                except Exception as e:
+                    # Non-fatal - log but continue
+                    logger.warning("heartbeat_metrics_failed", error=str(e))
+                    logger.heartbeat()  # Fallback to simple heartbeat
+                
                 heartbeat_counter = 0
             time.sleep(2)
             continue
@@ -828,12 +998,14 @@ def main():
         
         try:
             process_job(job, attempt)
+            _metrics["last_job_processed_at"] = now_iso()
         except (PermanentError, TransientError):
             # Already handled in process_job
             pass
         except Exception as e:
             # Unexpected error
             logger.error("job_processing_unexpected_error", error=e, job_id=job_id)
+            metrics["jobs_failed_count"] += 1
 
         time.sleep(1)
 
