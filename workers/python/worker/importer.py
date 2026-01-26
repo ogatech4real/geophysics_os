@@ -125,11 +125,16 @@ def run_ingestion(input: IngestionInput) -> IngestionOutput:
         parsing_error = None
         
         try:
+            # For CSV parsing, pass original format_type in kwargs if different from registry_format
+            parser_kwargs = {}
+            if registry_format == "csv" and format_type != registry_format:
+                parser_kwargs["format_type"] = format_type  # Pass original format_type for CSV parser
+            
             parsed_data = parse_with_registry(
                 raw_bytes,
                 format_type=registry_format,
                 method=method,
-                format_type=format_type if format_type != registry_format else None,  # Pass original for CSV
+                **parser_kwargs,
             )
         except (ERTParseError, ExcelParseError, ValueError) as e:
             parsing_error = e
@@ -168,11 +173,17 @@ def run_ingestion(input: IngestionInput) -> IngestionOutput:
                         elif format_type in ["csv", "text", "generic"]:
                             registry_format = "csv"
                         
+                        # For CSV parsing, pass original format_type in kwargs if different
+                        parser_kwargs = {}
+                        if registry_format == "csv" and format_type != registry_format:
+                            parser_kwargs["format_type"] = format_type
+                        
                         try:
                             parsed_data = parse_with_registry(
                                 raw_bytes,
                                 format_type=registry_format,
                                 method=method,
+                                **parser_kwargs,
                             )
                             parsing_error = None
                         except Exception as e2:
