@@ -2,7 +2,7 @@
 # Background worker that processes jobs from Supabase
 
 app = "geophysics-os-worker"
-primary_region = "iad"  # Change to your preferred region
+primary_region = "ams"  # Change to your preferred region
 
 [build]
   dockerfile = "Dockerfile"
