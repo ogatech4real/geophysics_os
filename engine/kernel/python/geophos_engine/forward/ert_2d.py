@@ -7,9 +7,9 @@ Finite Difference Method (FDM) implementation for 2D DC resistivity forward mode
 import numpy as np
 from typing import Dict, Any, List, Tuple
 from .base import ForwardModel
-from ...types import ModelIdentity, SolverConfig
-from ...validation import validate_forward_inputs
-from ...spatial import create_spatial_metadata, infer_bounds_from_geometry, infer_bounds_from_subsurface
+from ..types import ModelIdentity, SolverConfig
+from ..validation import validate_forward_inputs
+from ..spatial import create_spatial_metadata, infer_bounds_from_geometry, infer_bounds_from_subsurface
 
 
 class ERT2DForwardModel(ForwardModel):

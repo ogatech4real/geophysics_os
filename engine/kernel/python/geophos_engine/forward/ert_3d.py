@@ -16,9 +16,9 @@ from scipy.sparse import csr_matrix, diags
 from scipy.sparse.linalg import spsolve
 from typing import Dict, Any, List, Optional
 from .base import ForwardModel
-from ...types import ModelIdentity
-from ...validation import validate_forward_inputs
-from ...spatial import create_spatial_metadata
+from ..types import ModelIdentity
+from ..validation import validate_forward_inputs
+from ..spatial import create_spatial_metadata
 
 
 class ERT3DForwardModel(ForwardModel):

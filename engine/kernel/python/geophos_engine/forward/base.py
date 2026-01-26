@@ -6,7 +6,7 @@ Defines the unified interface that all forward models must implement.
 
 from typing import Dict, Any
 from abc import ABC, abstractmethod
-from ...types import ModelIdentity, ForwardInputs, ForwardOutputs, SolverConfig
+from ..types import ModelIdentity, ForwardInputs, ForwardOutputs, SolverConfig
 
 
 class ForwardModel(ABC):
@@ -74,7 +74,7 @@ class ForwardModel(ABC):
         Raises:
             ValueError: If validation fails
         """
-        from ...validation import validate_geometry, validate_subsurface
+        from ..validation import validate_geometry, validate_subsurface
         
         geometry = inputs.get("geometry", {})
         subsurface = inputs.get("subsurface", {})

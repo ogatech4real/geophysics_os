@@ -7,8 +7,8 @@ Time-to-depth mapping and reflectivity response for layered medium.
 import numpy as np
 from typing import Dict, Any, List
 from .base import ForwardModel
-from ...types import ModelIdentity
-from ...validation import validate_forward_inputs
+from ..types import ModelIdentity
+from ..validation import validate_forward_inputs
 
 
 class GPR1DForwardModel(ForwardModel):

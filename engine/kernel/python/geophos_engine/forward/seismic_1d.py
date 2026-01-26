@@ -7,8 +7,8 @@ Travel-time forward model for layered media.
 import numpy as np
 from typing import Dict, Any, List
 from .base import ForwardModel
-from ...types import ModelIdentity
-from ...validation import validate_forward_inputs
+from ..types import ModelIdentity
+from ..validation import validate_forward_inputs
 
 
 class Seismic1DForwardModel(ForwardModel):

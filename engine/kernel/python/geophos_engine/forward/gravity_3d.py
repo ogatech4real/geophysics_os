@@ -8,9 +8,9 @@ for voxel grids. This is a real 3D forward solver.
 import numpy as np
 from typing import Dict, Any, List, Optional
 from .base import ForwardModel
-from ...types import ModelIdentity
-from ...validation import validate_forward_inputs
-from ...spatial import create_spatial_metadata, infer_bounds_from_subsurface
+from ..types import ModelIdentity
+from ..validation import validate_forward_inputs
+from ..spatial import create_spatial_metadata, infer_bounds_from_subsurface
 
 
 class Gravity3DForwardModel(ForwardModel):
