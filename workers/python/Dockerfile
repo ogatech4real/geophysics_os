@@ -6,15 +6,20 @@ WORKDIR /app
 
 # Copy requirements first (for better caching)
 # Only runtime dependencies (no pytest, no dev tools)
-COPY requirements.txt .
-COPY worker/requirements.txt ./worker/
+# Build context should be repository root for this to work
+COPY workers/python/requirements.txt .
+COPY workers/python/worker/requirements.txt ./worker/
 
 # Install Python dependencies (runtime only)
 RUN pip install --no-cache-dir -r requirements.txt && \
     pip install --no-cache-dir -r worker/requirements.txt
 
+# Copy engine code (needed for geophos_engine imports)
+# Build context must be repository root
+COPY engine/kernel/python/geophos_engine ./geophos_engine
+
 # Copy worker code
-COPY worker/ ./worker/
+COPY workers/python/worker/ ./worker/
 
 # Set Python path so imports work
 ENV PYTHONPATH=/app

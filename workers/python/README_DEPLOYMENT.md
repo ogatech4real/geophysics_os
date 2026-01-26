@@ -42,8 +42,17 @@ fly secrets set ENGINE_VERSION="1.0.0"
 
 ### Step 3: Deploy
 
+**Important:** Deploy from the **repository root** (not from `workers/python`) so the Dockerfile can access the engine code:
+
 ```bash
-fly deploy
+# From repository root
+cd ../..  # If you're in workers/python, go to repo root
+fly deploy --config workers/python/fly.toml --dockerfile workers/python/Dockerfile
+```
+
+Or if you're already in the repo root:
+```bash
+fly deploy --config workers/python/fly.toml
 ```
 
 ### Step 4: Verify
