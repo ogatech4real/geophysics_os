@@ -60,6 +60,9 @@ def validate_environment() -> None:
         get_optional_env("WORKER_VERSION", "0.1.0")
         get_optional_env("ENGINE_VERSION", "dev")
         
+        # OPENAI_API_KEY is optional (only needed for AI fallback)
+        # Don't fail if not set - AI features will be disabled
+        
     except RuntimeError:
         raise
     except Exception as e:

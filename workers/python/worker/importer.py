@@ -13,12 +13,15 @@ The orchestrator (main.py) handles database operations.
 """
 
 import hashlib
-from typing import Dict, Any
+from typing import Dict, Any, Optional
 from .contracts import IngestionInput, IngestionOutput
 from .utils.storage import download_from_storage, upload_to_storage, parse_storage_uri
 from .utils.security import validate_bucket, normalize_path
-from .parsers.detector import detect_ert_csv_format
-from .parsers.ert_csv import parse_ert_csv, ERTParseError
+from .parsers.file_profiler import profile_file
+from .parsers.detector import detect_ert_csv_format  # Legacy fallback
+from .parsers.registry import parse_with_registry
+from .parsers.ert_csv import ERTParseError
+from .parsers.excel_parser import ExcelParseError
 from .canonical.ert_ip import to_canonical, serialize_canonical
 from .utils import sha256_bytes
 
@@ -72,21 +75,115 @@ def run_ingestion(input: IngestionInput) -> IngestionOutput:
         # 3. Compute raw dataset hash
         raw_sha256 = sha256_bytes(raw_bytes)
         
-        # 4. Detect format and method
-        detected = detect_ert_csv_format(raw_bytes)
-        method = detected.get("method", input.get("method", "ert"))
-        format_type = detected.get("format", input.get("format", "csv"))
+        # 4. Detect format and method using new profiler
+        # Extract filename from path for better detection
+        filename = raw_path.split("/")[-1] if "/" in raw_path else None
         
-        # If detection confidence is low, use input values
-        if detected.get("confidence", 0.0) < 0.3:
-            method = input.get("method", "ert")
-            format_type = input.get("format", "csv")
-            errors.append(f"Low detection confidence ({detected.get('confidence', 0.0)}), using input values")
+        # Use new file profiler (deterministic, supports Excel/JSON/etc)
+        profile = profile_file(raw_bytes, filename=filename)
         
-        # 5. Parse CSV
+        # Fallback to legacy detector if profiler confidence is very low
+        if profile["overall_confidence"] < 0.3:
+            # Try legacy CSV detector as fallback
+            legacy_detected = detect_ert_csv_format(raw_bytes)
+            if legacy_detected.get("confidence", 0.0) > profile["overall_confidence"]:
+                method = legacy_detected.get("method", input.get("method", "ert"))
+                format_type = legacy_detected.get("format", input.get("format", "csv"))
+                detected = legacy_detected
+                errors.append(f"Using legacy detector (confidence: {legacy_detected.get('confidence', 0.0)})")
+            else:
+                # Use profiler results even if low confidence
+                method = profile.get("method", input.get("method", "ert"))
+                format_type = profile.get("format", input.get("format", "csv"))
+                detected = {
+                    "method": method,
+                    "format": format_type,
+                    "confidence": profile["overall_confidence"],
+                    "signals": profile.get("signals", []),
+                }
+                errors.append(f"Low detection confidence ({profile['overall_confidence']}), using input values")
+        else:
+            # Use profiler results
+            method = profile.get("method", input.get("method", "ert"))
+            format_type = profile.get("format", input.get("format", "csv"))
+            detected = {
+                "method": method,
+                "format": format_type,
+                "confidence": profile["overall_confidence"],
+                "signals": profile.get("signals", []),
+            }
+        
+        # Normalize format_type for registry (excel_xlsx -> excel_xlsx, csv -> csv)
+        registry_format = format_type
+        if format_type in ["excel_xlsx", "excel_xls"]:
+            registry_format = format_type  # Keep as-is
+        elif format_type in ["csv", "text", "generic"]:
+            registry_format = "csv"  # Normalize to csv for registry
+        
+        # 5. Try parsing with registry (supports CSV, Excel, etc.)
+        parsed_data = None
+        parsing_error = None
+        
         try:
-            parsed_data = parse_ert_csv(raw_bytes, format_type=format_type)
-        except ERTParseError as e:
+            parsed_data = parse_with_registry(
+                raw_bytes,
+                format_type=registry_format,
+                method=method,
+                format_type=format_type if format_type != registry_format else None,  # Pass original for CSV
+            )
+        except (ERTParseError, ExcelParseError, ValueError) as e:
+            parsing_error = e
+            
+            # If parsing fails and confidence is low, try AI fallback
+            if detected.get("confidence", 0.0) < 0.5:
+                try:
+                    from .parsers.ai_detector import detect_with_ai
+                    import os
+                    
+                    api_key = os.environ.get("OPENAI_API_KEY")
+                    if api_key:
+                        # Try AI-assisted detection
+                        ai_result = detect_with_ai(
+                            raw_bytes,
+                            filename=filename,
+                            deterministic_profile=profile,
+                            api_key=api_key,
+                        )
+                        
+                        # Update detection with AI results (advisory only)
+                        method = ai_result.get("method", method)
+                        format_type = ai_result.get("format", format_type)
+                        detected.update({
+                            "method": method,
+                            "format": format_type,
+                            "confidence": ai_result.get("confidence", detected.get("confidence", 0.0)),
+                            "signals": detected.get("signals", []) + ai_result.get("signals", []),
+                            "ai_assisted": True,
+                        })
+                        
+                        # Try parsing again with AI-detected format
+                        registry_format = format_type
+                        if format_type in ["excel_xlsx", "excel_xls"]:
+                            registry_format = format_type
+                        elif format_type in ["csv", "text", "generic"]:
+                            registry_format = "csv"
+                        
+                        try:
+                            parsed_data = parse_with_registry(
+                                raw_bytes,
+                                format_type=registry_format,
+                                method=method,
+                            )
+                            parsing_error = None
+                        except Exception as e2:
+                            parsing_error = e2
+                            errors.append(f"AI-assisted parsing also failed: {e2}")
+                except Exception as ai_error:
+                    # AI fallback failed - continue with original error
+                    errors.append(f"AI fallback unavailable: {ai_error}")
+        
+        # If parsing still failed, return error
+        if parsing_error:
             return IngestionOutput(
                 raw_sha256=raw_sha256,
                 normalized_bytes=b"",
@@ -94,11 +191,31 @@ def run_ingestion(input: IngestionInput) -> IngestionOutput:
                 canonical={},
                 detected=detected,
                 status="failed",
-                errors=[f"Parsing failed: {e}"],
+                errors=[f"Parsing failed: {parsing_error}"],
             )
         
         # 6. Convert to canonical structure
-        canonical = to_canonical(parsed_data, method=method)
+        # Only convert if we have ERT/IP data structure
+        if parsed_data and parsed_data.get("format") in ["ert", "ert_ip", "syscal", "agi", "generic_csv"]:
+            canonical = to_canonical(parsed_data, method=method)
+        elif parsed_data:
+            # For generic/unknown formats, create minimal canonical structure
+            from .canonical.ert_ip import ERTCanonical
+            canonical = ERTCanonical(
+                method=method,
+                measurements=[],
+                metadata={"raw_format": format_type, "parsed_data": parsed_data},
+            )
+            errors.append(f"Generic format detected, minimal canonical structure created")
+        else:
+            # No parsed data - create empty canonical
+            from .canonical.ert_ip import ERTCanonical
+            canonical = ERTCanonical(
+                method=method,
+                measurements=[],
+                metadata={"raw_format": format_type},
+            )
+            errors.append("No parsed data available")
         
         # 7. Serialize to deterministic JSON
         normalized_bytes = serialize_canonical(canonical)
