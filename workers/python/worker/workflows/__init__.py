@@ -6,7 +6,7 @@ Manages workflow handlers and routes jobs to appropriate handlers.
 
 from typing import Dict, Callable, Optional, List
 from dataclasses import dataclass
-from .registry import WorkflowRegistry, get_workflow_handler
+from .registry import WorkflowRegistry
 
 __all__ = ["WorkflowRegistry", "get_workflow_handler", "register_workflow"]
 
