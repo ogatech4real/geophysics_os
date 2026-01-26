@@ -75,7 +75,7 @@ class ERT2DForwardModel(ForwardModel):
         
         # Convert resistivity to grid
         if isinstance(resistivity, dict):
-            rho_grid = resistivity.get("values", np.ones((nz, nx)) * 10.0))
+            rho_grid = resistivity.get("values", np.ones((nz, nx)) * 10.0)
         elif isinstance(resistivity, (list, np.ndarray)):
             rho_array = np.array(resistivity)
             if rho_array.ndim == 2:
