@@ -4,7 +4,7 @@ Workflow registry implementation.
 Maintains mapping of workflow names to handler functions.
 """
 
-from typing import Dict, Callable, Optional
+from typing import Dict, Callable, Optional, List
 
 
 class WorkflowRegistry:
