@@ -35,6 +35,7 @@ from .contracts import (
 )
 from .workflows import get_workflow_handler, get_required_artifacts
 from .utils.security import validate_storage_operation, validate_bucket, normalize_path
+from .utils import sha256_bytes
 from .errors import classify_error, create_error_report, PermanentError, TransientError
 from .retry import should_retry, compute_backoff_delay, compute_next_run_at
 from .logging import get_logger
@@ -273,11 +274,6 @@ def get_queue_metrics_direct():
             "oldest_queue_age_seconds": 0,
             "running_jobs_count": 0,
         }
-
-
-def sha256_bytes(b: bytes) -> str:
-    """Compute SHA-256 hash of bytes."""
-    return hashlib.sha256(b).hexdigest()
 
 
 def now_iso() -> str:

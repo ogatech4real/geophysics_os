@@ -20,7 +20,7 @@ from .utils.security import validate_bucket, normalize_path
 from .parsers.detector import detect_ert_csv_format
 from .parsers.ert_csv import parse_ert_csv, ERTParseError
 from .canonical.ert_ip import to_canonical, serialize_canonical
-from .main import sha256_bytes
+from .utils import sha256_bytes
 
 
 def run_ingestion(input: IngestionInput) -> IngestionOutput:
