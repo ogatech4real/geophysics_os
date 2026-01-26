@@ -470,7 +470,7 @@ def create_artifacts_batch(
     workspace_id: str,
     created_by: str,
     run_id: str,
-) -> List[str]:
+) -> Dict[str, Any]:
     """Create multiple artifacts in batch (idempotent).
     
     Args:
@@ -480,23 +480,31 @@ def create_artifacts_batch(
         run_id: Run ID
         
     Returns:
-        List of artifact IDs
+        Dict with:
+            - artifact_ids: List of successfully created artifact IDs
+            - failed_types: List of artifact types that failed to create
     """
     artifact_ids = []
+    failed_types = []
     
     for spec in artifact_specs:
         try:
             artifact_id = create_artifact(spec, workspace_id, created_by, run_id)
             artifact_ids.append(artifact_id)
         except Exception as e:
+            failed_types.append(spec["type"])
             logger.error(
                 "artifact_batch_item_failed",
-                error=e,
+                error=str(e),
+                artifact_type=spec["type"],
                 run_id=run_id,
             )
             # Continue with other artifacts
     
-    return artifact_ids
+    return {
+        "artifact_ids": artifact_ids,
+        "failed_types": failed_types,
+    }
 
 
 def check_required_artifacts(run_id: str, required_types: List[str]) -> bool:
@@ -656,13 +664,40 @@ def process_job(job: Dict[str, Any], attempt: int) -> None:
         # Execute workflow
         result = execute_workflow(payload, run_row)
         
+        # Get required artifacts BEFORE persisting (for validation)
+        required_artifacts = get_required_artifacts(workflow_name)
+        
         # Persist artifacts (batch where possible)
-        artifact_ids = create_artifacts_batch(
+        artifact_result = create_artifacts_batch(
             result["artifacts"],
             workspace_id,
             user_id,
             run_id,
         )
+        artifact_ids = artifact_result["artifact_ids"]
+        failed_artifact_types = artifact_result["failed_types"]
+        
+        # Verify required artifacts were created successfully
+        if result["status"] == "succeeded" and required_artifacts:
+            # Check both in-memory artifacts (from workflow) and database (after persistence)
+            created_types = {a["type"] for a in result["artifacts"]}
+            missing_in_memory = [art_type for art_type in required_artifacts if art_type not in created_types]
+            
+            if missing_in_memory:
+                # Required artifacts not created by workflow
+                result["status"] = "failed"
+                result["errors"].append(f"Workflow did not create required artifacts: {missing_in_memory}")
+            elif any(art_type in failed_artifact_types for art_type in required_artifacts):
+                # Required artifacts failed to persist
+                failed_required = [art_type for art_type in required_artifacts if art_type in failed_artifact_types]
+                result["status"] = "failed"
+                result["errors"].append(f"Required artifacts failed to persist: {failed_required}. Check artifact creation logs.")
+            else:
+                # Verify they were persisted to database (double-check)
+                if not check_required_artifacts(run_id, required_artifacts):
+                    # Artifacts created but not found in database (race condition or query issue)
+                    result["status"] = "failed"
+                    result["errors"].append(f"Required artifacts not found in database after creation: {required_artifacts}. This may be a timing issue.")
         
         # Apply updates (e.g., dataset normalized_uri, hashes)
         if result.get("updates") and "dataset" in result["updates"]:
@@ -674,13 +709,6 @@ def process_job(job: Dict[str, Any], attempt: int) -> None:
             except Exception as e:
                 logger.error("dataset_update_failed", error=e, dataset_id=dataset_id, run_id=run_id)
                 result["errors"].append(f"Dataset update failed: {e}")
-        
-        # Check required artifacts
-        required_artifacts = get_required_artifacts(workflow_name)
-        if result["status"] == "succeeded":
-            if not check_required_artifacts(run_id, required_artifacts):
-                result["status"] = "failed"
-                result["errors"].append(f"Required artifacts missing: {required_artifacts}")
         
         # Update run status
         duration_ms = (time.time() - start_time) * 1000
