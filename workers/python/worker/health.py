@@ -18,7 +18,7 @@ class HealthCheckHandler(http.server.SimpleHTTPRequestHandler):
     
     def do_GET(self):
         """Handle GET requests."""
-        if self.path == "/health":
+        if self.path == "/" or self.path == "/health":
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
@@ -45,7 +45,14 @@ class HealthCheckHandler(http.server.SimpleHTTPRequestHandler):
             self.wfile.write(json.dumps(response).encode())
         else:
             self.send_response(404)
+            self.send_header("Content-Type", "application/json")
             self.end_headers()
+            error_response = {
+                "error": "Not Found",
+                "path": self.path,
+                "available_endpoints": ["/", "/health", "/ready"],
+            }
+            self.wfile.write(json.dumps(error_response).encode())
     
     def log_message(self, format, *args):
         """Suppress default logging (we use structured logging)."""
