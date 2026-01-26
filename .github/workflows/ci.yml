@@ -44,3 +44,51 @@ jobs:
       - name: Run tests
         working-directory: workers/python
         run: pytest tests/ -v --tb=short
+
+  migrations:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: test_db
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 5432:5432
+    steps:
+      - uses: actions/checkout@v4
+      - name: Wait for PostgreSQL
+        run: |
+          until pg_isready -h localhost -p 5432 -U postgres; do
+            echo "Waiting for PostgreSQL..."
+            sleep 1
+          done
+      - name: Validate migrations
+        working-directory: supabase/migrations
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          PGDATABASE: test_db
+        run: |
+          # Install psql if not available
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+          
+          # Apply migrations in order
+          for migration in $(ls -1 *.sql | sort); do
+            echo "Validating migration: $migration"
+            psql -h localhost -U postgres -d test_db -f "$migration" || {
+              echo "Migration $migration failed!"
+              exit 1
+            }
+          done
+          
+          echo "All migrations validated successfully!"
