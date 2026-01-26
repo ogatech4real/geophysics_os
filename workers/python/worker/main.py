@@ -952,6 +952,11 @@ def main():
                     
                     # Store metrics in database (non-blocking, don't fail if this fails)
                     try:
+                        # Build details jsonb with worker_version (table doesn't have worker_version column)
+                        details = {}
+                        if WORKER_VERSION:
+                            details["worker_version"] = WORKER_VERSION
+                        
                         insert("worker_metrics", {
                             "worker_id": WORKER_ID,
                             "queue_age_seconds": queue_metrics.get("oldest_queue_age_seconds"),
@@ -966,7 +971,7 @@ def main():
                             "worker_uptime_seconds": uptime_seconds,
                             "last_job_processed_at": _metrics["last_job_processed_at"],
                             "engine_version": ENGINE_VERSION,
-                            "worker_version": WORKER_VERSION,
+                            "details": details if details else None,
                         })
                     except Exception as e:
                         # Non-fatal - log but continue
