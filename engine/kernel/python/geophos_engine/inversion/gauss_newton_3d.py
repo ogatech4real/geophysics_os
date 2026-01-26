@@ -39,7 +39,8 @@ class GaussNewton3DSolver(InversionSolver):
             model_version="1.0.0",
         )
         super().__init__(identity)
-        self.method = method
+        # Note: self.method is a read-only property from base class
+        # It returns self.identity.method, which is already set correctly above
     
     def invert(
         self,
