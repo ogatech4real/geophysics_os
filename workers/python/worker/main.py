@@ -38,6 +38,7 @@ from .utils.security import validate_storage_operation, validate_bucket, normali
 from .errors import classify_error, create_error_report, PermanentError, TransientError
 from .retry import should_retry, compute_backoff_delay, compute_next_run_at
 from .logging import get_logger
+from .health import start_health_server
 
 # Environment (centralized config with validation)
 from .config import SUPABASE_URL, SERVICE_ROLE_KEY, WORKER_ID, ENGINE_VERSION, validate_environment
@@ -790,6 +791,15 @@ def main():
     except RuntimeError as e:
         logger.error("environment_validation_failed", error=str(e))
         raise
+    
+    # Start health check server
+    health_port = int(os.environ.get("HEALTH_PORT", "8080"))
+    try:
+        health_thread = start_health_server(health_port)
+        logger.info("health_server_started", port=health_port)
+    except Exception as e:
+        logger.warning("health_server_start_failed", error=str(e), port=health_port)
+        # Continue without health server (non-fatal)
     
     logger.info("worker_started", engine_version=ENGINE_VERSION)
     

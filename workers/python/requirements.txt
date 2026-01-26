@@ -1,5 +1,4 @@
+# Runtime dependencies for Geophysics OS Python Worker
+# Production image only installs these dependencies
 supabase==2.6.0
 requests==2.32.3
-pytest==7.4.3
-pytest-mock==3.12.0
-
