@@ -156,7 +156,7 @@ def tikhonov_matrix(
 def minimum_norm(
     model: np.ndarray,
     alpha: float = 1.0,
-    reference: Optional[n.ndarray] = None,
+    reference: Optional[np.ndarray] = None,
 ) -> float:
     """Compute minimum norm regularization.
     
