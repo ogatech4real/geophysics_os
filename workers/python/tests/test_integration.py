@@ -67,7 +67,7 @@ def test_check_required_artifacts_missing(mock_select):
     assert result is False
 
 
-@patch("worker.workflows.get_workflow_handler")
+@patch("worker.main.get_workflow_handler")
 def test_execute_workflow_integration(mock_get_handler):
     """Test workflow execution with mocked handler."""
     # Mock handler
@@ -78,7 +78,7 @@ def test_execute_workflow_integration(mock_get_handler):
         "errors": [],
     })
     mock_get_handler.return_value = mock_handler
-    
+
     payload = {"workflow_name": "ert_qc", "config": {}}
     run_row = {
         "id": "run123",
@@ -87,9 +87,17 @@ def test_execute_workflow_integration(mock_get_handler):
         "config_hash": "hash123",
         "created_at": "2024-01-01T00:00:00Z",
     }
-    
+
     result = execute_workflow(payload, run_row)
-    
+
     assert result["status"] == "succeeded"
+    mock_get_handler.assert_called_once_with("ert_qc")
     mock_handler.assert_called_once()
+    validated_payload, passed_run, context = mock_handler.call_args.args
+    assert validated_payload["workflow_name"] == "ert_qc"
+    assert validated_payload["config"] == payload["config"]
+    assert passed_run == run_row
+    assert isinstance(context, WorkflowContext)
+    assert context.timestamps["created_at"] == run_row["created_at"]
+    assert result == mock_handler.return_value
 

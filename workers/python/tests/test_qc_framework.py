@@ -74,10 +74,16 @@ def test_detect_outliers_mad():
 
 
 def test_detect_outliers_zscore():
-    """Test outlier detection using Z-score."""
-    values = [1.0, 2.0, 3.0, 4.0, 5.0, 100.0]  # 100 is outlier
-    outliers = detect_outliers_zscore(values, threshold=3.0)
-    assert len(outliers) > 0
+    """Test exact outlier index and threshold sensitivity using sample Z-scores."""
+    small_sample = [1.0, 2.0, 3.0, 4.0, 5.0, 100.0]
+    # The extreme value has sample Z-score about 2.04, not greater than 3.
+    assert detect_outliers_zscore(small_sample, threshold=3.0) == []
+    assert detect_outliers_zscore(small_sample, threshold=2.0) == [5]
+
+    values = [1.0, 2.0, 3.0, 4.0, 5.0] * 3 + [100.0]
+    # With 16 observations, the extreme value has sample Z-score about 3.74.
+    assert detect_outliers_zscore(values, threshold=3.0) == [15]
+    assert detect_outliers_zscore(values, threshold=4.0) == []
 
 
 def test_check_missing_values():

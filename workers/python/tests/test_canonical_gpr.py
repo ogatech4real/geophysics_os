@@ -193,18 +193,21 @@ class TestValidation:
         assert len(errors) == 0
     
     def test_validate_gpr_canonical_negative_dt(self):
-        """Test validation catches negative dt."""
+        """Test revalidation catches negative dt introduced after construction."""
         survey = SurveyGeometry(dimensionality="2d", units="m")
         traces = np.array([[1.0, 2.0]])
         trace_positions = [{"trace_id": "t1", "x": 0.0, "y": 0.0, "z": 0.0}]
-        
+
         canonical = GPRCanonical(
             survey=survey,
             traces=traces,
-            dt=-0.1,  # Negative
+            dt=0.1,
             trace_positions=trace_positions,
         )
-        
+
+        # Constructor rejection is covered by test_validate_dt_positive.
+        # Exercise the explicit validator on a subsequently corrupted object.
+        canonical.dt = -0.1
         errors = validate_gpr_canonical(canonical)
         assert len(errors) > 0
         assert any("Invalid dt" in err for err in errors)
