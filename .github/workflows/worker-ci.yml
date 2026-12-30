@@ -1,0 +1,60 @@
+name: GeophysicsOS Worker CI
+
+on:
+  # Run directly for recovery-branch pushes. Main and pull requests use
+  # the same workflow through the existing CI workflow's worker job.
+  push:
+    branches:
+      - recovery/worker-baseline
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  worker-validation:
+    name: Worker validation - ${{ matrix.os }} - Python ${{ matrix.python-version }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python-version: ["3.10", "3.11"]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure Python runtime
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: |
+            engine/kernel/python/requirements.txt
+            workers/python/requirements.txt
+            workers/python/requirements-dev.txt
+            workers/python/worker/requirements.txt
+
+      - name: Install engine, worker and QA dependencies together
+        run: |
+          python -m pip install --only-binary=:all: -r engine/kernel/python/requirements.txt -r workers/python/requirements-dev.txt -r workers/python/worker/requirements.txt
+
+      - name: Record resolved dependency versions
+        run: |
+          python -c "from pathlib import Path; Path('qa-reports').mkdir(exist_ok=True)"
+          python -m pip freeze > qa-reports/requirements-resolved.txt
+
+      - name: Execute isolated worker suite twice
+        run: python workers/python/run_worker_qa.py --repeat 2 --report-dir qa-reports
+
+      - name: Retain QA evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: worker-qa-${{ matrix.os }}-py${{ matrix.python-version }}
+          path: qa-reports/
+          if-no-files-found: warn
+          retention-days: 14

@@ -26,24 +26,7 @@ jobs:
         run: npm run build
 
   worker:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-      - name: Install runtime dependencies
-        working-directory: workers/python
-        run: |
-          pip install --upgrade pip
-          pip install -r requirements.txt
-      - name: Install dev dependencies
-        working-directory: workers/python
-        run: |
-          pip install -r requirements-dev.txt
-      - name: Run tests
-        working-directory: workers/python
-        run: pytest tests/ -v --tb=short
+    uses: ./.github/workflows/worker-ci.yml
 
   migrations:
     runs-on: ubuntu-latest
