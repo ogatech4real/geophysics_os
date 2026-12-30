@@ -6,7 +6,8 @@ Tests backward compatibility and contract validation for 3D-ready engine contrac
 
 import pytest
 import numpy as np
-from geophos_engine.types import ForwardInputs, ForwardOutputs, InversionOutputs
+from geophos_engine.types import ForwardInputs, ForwardOutputs
+from geophos_engine.inversion import InversionOutputs
 from geophos_engine.spatial import (
     create_spatial_metadata,
     infer_bounds_from_geometry,
