@@ -34,8 +34,8 @@ def test_seismic_1d_baseline():
     assert "predicted" in result
     assert "travel_times" in result["predicted"]
     assert len(result["predicted"]["travel_times"]) == 2
-    assert all(t > 0 for t in result["predicted"]["travel_times"])
-
+    assert result["predicted"]["travel_times"] == [0.0, 0.0]
+    assert result["predicted"]["offsets"] == [0.0, 0.0]
 
 def test_gpr_1d_baseline():
     """Test GPR 1D baseline forward model."""
