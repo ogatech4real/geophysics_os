@@ -7,7 +7,6 @@ Defines standardized data structure with deterministic serialization.
 import json
 from typing import Dict, Any, List, Optional
 from dataclasses import dataclass, asdict, field
-from datetime import datetime, timezone
 from .core.survey import SurveyGeometry, infer_dimensionality
 
 
@@ -29,7 +28,7 @@ class ERTMeasurement:
     voltage: float = 0.0
     chargeability: float = 0.0  # IP data
     metadata: Dict[str, Any] = None
-    
+
     def __post_init__(self):
         if self.metadata is None:
             self.metadata = {}
@@ -44,17 +43,16 @@ class ERTCanonical:
     electrode_count: int = 0
     measurements: List[ERTMeasurement] = None
     metadata: Dict[str, Any] = None
-    created_at: str = None
+    # Optional provenance supplied by the caller; never assign processing time here.
+    created_at: Optional[str] = None
     survey: Optional[SurveyGeometry] = None  # NEW: Shared survey geometry core
-    
+
     def __post_init__(self):
         if self.measurements is None:
             self.measurements = []
         if self.metadata is None:
             self.metadata = {}
-        if self.created_at is None:
-            self.created_at = datetime.now(timezone.utc).isoformat()
-        
+
         # Create default survey geometry if not provided (backward compatibility)
         if self.survey is None:
             self.survey = SurveyGeometry(
@@ -66,11 +64,11 @@ class ERTCanonical:
 
 def to_canonical(parsed_data: Dict[str, Any], method: str = "ert") -> ERTCanonical:
     """Convert parsed data to canonical structure.
-    
+
     Args:
         parsed_data: Output from parser
         method: Geophysical method (ert, ert_ip)
-        
+
     Returns:
         ERTCanonical structure
     """
@@ -82,7 +80,7 @@ def to_canonical(parsed_data: Dict[str, Any], method: str = "ert") -> ERTCanonic
             m=m["m"],
             n=m["n"],
         )
-        
+
         measurement = ERTMeasurement(
             electrodes=electrodes,
             apparent_resistivity=m.get("apparent_resistivity", 0.0),
@@ -92,7 +90,7 @@ def to_canonical(parsed_data: Dict[str, Any], method: str = "ert") -> ERTCanonic
             metadata=m.get("metadata", {}),
         )
         measurements.append(measurement)
-    
+
     # Determine electrode count from measurements
     all_electrodes = set()
     for m in measurements:
@@ -101,10 +99,10 @@ def to_canonical(parsed_data: Dict[str, Any], method: str = "ert") -> ERTCanonic
         all_electrodes.add(m.electrodes.m)
         all_electrodes.add(m.electrodes.n)
     electrode_count = len(all_electrodes)
-    
+
     # Build survey geometry from parsed data
     survey = _build_survey_geometry(parsed_data, electrode_count)
-    
+
     return ERTCanonical(
         method=method,
         format=parsed_data.get("format", "unknown"),
@@ -120,14 +118,14 @@ def to_canonical(parsed_data: Dict[str, Any], method: str = "ert") -> ERTCanonic
 
 def _build_survey_geometry(parsed_data: Dict[str, Any], electrode_count: int) -> SurveyGeometry:
     """Build SurveyGeometry from parsed data.
-    
+
     This function extracts spatial metadata from parsed data if available,
     or creates a default geometry structure.
-    
+
     Args:
         parsed_data: Output from parser
         electrode_count: Number of unique electrodes
-        
+
     Returns:
         SurveyGeometry instance
     """
@@ -144,7 +142,7 @@ def _build_survey_geometry(parsed_data: Dict[str, Any], electrode_count: int) ->
             datum=spatial.get("datum"),
             acquisition=spatial.get("acquisition"),
         )
-    
+
     # Check if parsed data has electrode positions
     if "electrodes" in parsed_data:
         electrodes = parsed_data["electrodes"]
@@ -168,7 +166,7 @@ def _build_survey_geometry(parsed_data: Dict[str, Any], electrode_count: int) ->
                 if "z" in electrode:
                     sensor["z"] = float(electrode["z"])
                 sensors.append(sensor)
-        
+
         if sensors:
             dimensionality = infer_dimensionality(sensors)
             return SurveyGeometry(
@@ -177,7 +175,7 @@ def _build_survey_geometry(parsed_data: Dict[str, Any], electrode_count: int) ->
                 topology="line",  # Default for ERT
                 units="m",
             )
-    
+
     # Default: create minimal survey geometry
     return SurveyGeometry(
         dimensionality="2d",  # Default assumption
@@ -188,8 +186,10 @@ def _build_survey_geometry(parsed_data: Dict[str, Any], electrode_count: int) ->
 
 def serialize_canonical(canonical: ERTCanonical) -> bytes:
     """Serialize canonical structure to deterministic JSON bytes.
-    
+
     Uses sorted keys and stable formatting for reproducibility.
+    Independent conversions have identical bytes when their input is identical.
+    Explicit historical timestamps are preserved; absent timestamps remain null.
     
     Args:
         canonical: ERTCanonical structure
