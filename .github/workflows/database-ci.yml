@@ -1,0 +1,204 @@
+name: GeophysicsOS Database Recovery CI
+
+on:
+  push:
+    branches:
+      - recovery/database-baseline
+    paths:
+      - 'supabase/**'
+      - '.github/workflows/database-ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: database-recovery-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  replay-historical-migrations:
+    name: Disposable Supabase PostgreSQL 17 migration replay
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install pinned Supabase CLI
+        uses: supabase/setup-cli@v3
+        with:
+          version: '2.84.2'
+
+      - name: Verify tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          supabase --version
+          docker --version
+          if ! command -v psql >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y postgresql-client
+          fi
+          psql --version
+
+      - name: Initialize isolated QA project
+        shell: bash
+        run: |
+          set -euo pipefail
+          qa_dir="$(mktemp -d "${RUNNER_TEMP}/geophos-db-qa.XXXXXXXX")"
+          echo "QA_DIR=$qa_dir" >> "$GITHUB_ENV"
+          cd "$qa_dir"
+          # Initialize a clean project: never copy production config, secrets,
+          # linked-project metadata, seed files, or any data dump.
+          supabase init
+          mkdir -p supabase/migrations
+          cp "$GITHUB_WORKSPACE"/supabase/migrations/*.sql supabase/migrations/
+          python3 - <<'PY'
+          import pathlib
+          import re
+          import tomllib
+
+          p = pathlib.Path("supabase/config.toml")
+          text = p.read_text()
+          text, count = re.subn(
+              r"(?m)^major_version\s*=\s*\d+\s*$",
+              "major_version = 17",
+              text,
+          )
+          if count != 1:
+              raise SystemExit("Expected exactly one db major_version setting.")
+          p.write_text(text)
+          config = tomllib.loads(text)
+          assert config["db"]["major_version"] == 17
+          assert config["db"]["port"] == 54322
+          versions = []
+          for f in sorted(pathlib.Path("supabase/migrations").glob("*.sql")):
+              match = re.fullmatch(r"(\d+)_.+\.sql", f.name)
+              if not match:
+                  raise SystemExit(f"Unexpected migration filename: {f.name}")
+              versions.append(match[1])
+          if len(set(versions)) != len(versions):
+              raise SystemExit("Duplicate migration version.")
+          required = {f"{i:04d}" for i in range(1, 20)}
+          if not required.issubset(versions):
+              raise SystemExit(f"Missing historical versions: {sorted(required - set(versions))}")
+          pathlib.Path("expected_versions.txt").write_text("\n".join(sorted(versions)) + "\n")
+          print(f"Prepared {len(versions)} migrations for local PostgreSQL 17.")
+          PY
+
+      - name: Start fresh Supabase services and replay migrations
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "${QA_DIR:-}"
+          cd "$QA_DIR"
+          test -f supabase/config.toml
+          test ! -e supabase/.temp/project-ref
+          # Keep Auth, PostgREST and Storage for schema compatibility.
+          # Exclude unrelated optional services to reduce runner resources.
+          supabase start -x studio,edge-runtime,logflare,vector,supavisor,realtime
+          # Reset ONLY the newly created local CI database. Never pass
+          # --linked or --db-url and never run this against a hosted project.
+          supabase db reset --local --no-seed
+
+      - name: Verify complete migration ledger and core contracts
+        shell: bash
+        env:
+          # Fixed credentials for the disposable local CI database only.
+          PGPASSWORD: postgres
+        run: |
+          set -euo pipefail
+          cd "$QA_DIR"
+          psql_local=(psql -X -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1)
+          "${psql_local[@]}" -Atc 'select version from supabase_migrations.schema_migrations order by version' > actual_versions.txt
+          diff -u expected_versions.txt actual_versions.txt
+          echo "Migration ledger matches every SQL migration."
+          "${psql_local[@]}" <<'SQL'
+          DO $audit$
+          DECLARE
+            item text;
+          BEGIN
+            IF current_setting('server_version_num')::integer / 10000 <> 17 THEN
+              RAISE EXCEPTION 'Expected PostgreSQL 17, got %', current_setting('server_version');
+            END IF;
+
+            FOREACH item IN ARRAY ARRAY[
+              'public.workspace','public.user_workspaces','public.projects',
+              'public.runs','public.artifacts','public.jobs','public.datasets',
+              'public.ingestions','public.usage_limits','public.security_events',
+              'public.worker_metrics','auth.users','storage.buckets','storage.objects'
+            ] LOOP
+              IF NOT EXISTS (
+                SELECT 1 FROM pg_catalog.pg_class c
+                WHERE c.oid = pg_catalog.to_regclass(item)
+                  AND c.relkind IN ('r','p') AND c.relrowsecurity
+              ) THEN
+                RAISE EXCEPTION 'Missing expected RLS-enabled table: %', item;
+              END IF;
+            END LOOP;
+
+            FOREACH item IN ARRAY ARRAY[
+              'set_updated_at','current_workspace_id','get_user_workspace_id',
+              'stamp_tenant_fields','prevent_tenant_field_updates',
+              'handle_new_user','lock_next_job','get_latest_worker_metrics',
+              'get_queue_age_alert','get_runs_by_worker_version',
+              'get_daily_security_digest','update_usage_limits_updated_at'
+            ] LOOP
+              IF NOT EXISTS (
+                SELECT 1 FROM pg_catalog.pg_proc p
+                JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+                WHERE n.nspname = 'public' AND p.proname = item AND p.prokind = 'f'
+              ) THEN
+                RAISE EXCEPTION 'Missing expected public function: %', item;
+              END IF;
+            END LOOP;
+
+            FOREACH item IN ARRAY ARRAY[
+              'idx_artifacts_run_type_unique','idx_artifacts_run_type_singleton',
+              'idx_artifacts_run_type_path','idx_jobs_retry',
+              'idx_jobs_queued','idx_runs_worker_version'
+            ] LOOP
+              IF NOT EXISTS (
+                SELECT 1 FROM pg_catalog.pg_index i
+                JOIN pg_catalog.pg_class c ON c.oid = i.indexrelid
+                JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+                WHERE n.nspname = 'public' AND c.relname = item
+                  AND i.indisvalid AND i.indisready AND i.indislive
+              ) THEN
+                RAISE EXCEPTION 'Missing or invalid expected index: %', item;
+              END IF;
+            END LOOP;
+
+            IF EXISTS (
+              SELECT 1 FROM pg_catalog.pg_constraint c
+              JOIN pg_catalog.pg_namespace n ON n.oid = c.connamespace
+              WHERE n.nspname = 'public' AND NOT c.convalidated
+            ) THEN
+              RAISE EXCEPTION 'Unvalidated public constraint found';
+            END IF;
+          END;
+          $audit$;
+
+          SELECT current_setting('server_version') AS postgres_version;
+          SELECT count(*) AS applied_migrations FROM supabase_migrations.schema_migrations;
+          SELECT id AS bucket_id, "public" AS is_public
+          FROM storage.buckets
+          WHERE id IN ('datasets-raw','datasets-norm','artifacts')
+          ORDER BY id;
+          SQL
+          echo "Historical migration replay and structural baseline passed."
+          echo "Security acceptance is separate; this does not prove tenant isolation."
+
+      - name: Stop disposable stack
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -n "${QA_DIR:-}" && "$QA_DIR" == "$RUNNER_TEMP"/geophos-db-qa.* && -f "$QA_DIR/supabase/config.toml" ]]; then
+            cd "$QA_DIR"
+            supabase stop --no-backup
+          fi
