@@ -7,16 +7,19 @@ schemas can reference.
 """
 
 from typing import Dict, Any, List, Optional
-from dataclasses import dataclass, field
+from dataclasses import dataclass
+from collections.abc import Mapping
+from math import isfinite
+from numbers import Real
 
 
 @dataclass
 class SurveyGeometry:
     """Shared survey geometry core used by all methods.
-    
+
     This class standardizes spatial metadata across all geophysical methods,
     enabling 2D projection, 3D workflows, and cross-method integration.
-    
+
     Attributes:
         dimensionality: Spatial dimensionality ("1d", "2d", "2.5d", "3d")
         crs: Coordinate Reference System metadata
@@ -27,114 +30,120 @@ class SurveyGeometry:
         datum: Geodetic datum (if applicable)
         acquisition: Acquisition metadata
     """
-    
+
     # Spatial dimensionality (required)
     dimensionality: str = "2d"  # "1d" | "2d" | "2.5d" | "3d"
-    
+
     # Coordinate Reference System (optional)
     crs: Optional[Dict[str, Any]] = None
     # Format: {"type": "epsg" | "proj" | "local", "code": "EPSG:32633", "units": "m", "origin": [x0, y0, z0]}
-    
+
     # Spatial bounds (optional, inferred from sensors if not provided)
     bounds: Optional[Dict[str, float]] = None
     # Format: {"x_min": float, "x_max": float, "y_min": float | None, "y_max": float | None, "z_min": float, "z_max": float}
-    
+
     # Sensor/station definitions (optional, method-specific)
     sensors: Optional[List[Dict[str, Any]]] = None
     # Format: [{"x": float, "y": float | None, "z": float, "id": int | str, "type": str}, ...]
     # For 2D: y can be None or 0.0, but should be explicit
-    
+
     # Survey topology (optional)
     topology: Optional[str] = None  # "line" | "grid" | "array" | "profile" | None
-    
+
     # Distance units (default: meters)
     units: str = "m"  # "m" | "ft" | "km"
-    
+
     # Geodetic datum (optional)
     datum: Optional[str] = None  # "WGS84" | "NAD83" | etc.
-    
+
     # Acquisition metadata (optional)
     acquisition: Optional[Dict[str, Any]] = None
+
     # Format: {"date": str, "instrument": str, "operator": str, "conditions": str}
-    
+
     def __post_init__(self):
         """Post-initialization validation and defaults."""
         # Validate dimensionality
         valid_dims = ["1d", "2d", "2.5d", "3d"]
         if self.dimensionality not in valid_dims:
             raise ValueError(f"Invalid dimensionality: {self.dimensionality}. Must be one of {valid_dims}")
-        
+
         # Validate units
         valid_units = ["m", "ft", "km"]
         if self.units not in valid_units:
             raise ValueError(f"Invalid units: {self.units}. Must be one of {valid_units}")
-        
+
         # Infer bounds from sensors if not provided
-        if self.bounds is None and self.sensors:
+        if self.bounds is None and isinstance(self.sensors, (list, tuple)) and self.sensors:
             self.bounds = self._infer_bounds()
-        
+
         # Infer dimensionality from sensors if not explicitly set
-        if self.dimensionality == "2d" and self.sensors:
+        if self.dimensionality == "2d" and isinstance(self.sensors, (list, tuple)) and self.sensors:
             inferred = infer_dimensionality(self.sensors)
             if inferred != "2d":
                 self.dimensionality = inferred
-    
+
     def _infer_bounds(self) -> Dict[str, float]:
         """Infer spatial bounds from sensor positions."""
         if not self.sensors:
             return None
-        
-        x_coords = [s["x"] for s in self.sensors if "x" in s]
-        y_coords = [s["y"] for s in self.sensors if "y" in s and s["y"] is not None]
-        z_coords = [s["z"] for s in self.sensors if "z" in s]
-        
+
+        # Invalid coordinates are reported by the validator, not passed to min/max.
+        x_coords = [s["x"] for s in self.sensors
+                    if isinstance(s, Mapping) and _is_finite_number(s.get("x"))]
+        y_coords = [s["y"] for s in self.sensors
+                    if isinstance(s, Mapping) and _is_finite_number(s.get("y"))]
+        z_coords = [s["z"] for s in self.sensors
+                    if isinstance(s, Mapping) and _is_finite_number(s.get("z"))]
+
         if not x_coords or not z_coords:
             return None
-        
+
         bounds = {
             "x_min": min(x_coords),
             "x_max": max(x_coords),
             "z_min": min(z_coords),
             "z_max": max(z_coords),
         }
-        
+
         if y_coords:
             bounds["y_min"] = min(y_coords)
             bounds["y_max"] = max(y_coords)
         else:
             bounds["y_min"] = None
             bounds["y_max"] = None
-        
+
         return bounds
 
 
 def infer_dimensionality(sensors: List[Dict[str, Any]]) -> str:
     """Infer spatial dimensionality from sensor positions.
-    
+
     Args:
         sensors: List of sensor dictionaries with x, y, z coordinates
-        
+
     Returns:
         Inferred dimensionality: "1d", "2d", "2.5d", or "3d"
     """
     if not sensors:
         return "2d"  # Default assumption
-    
+
     # Check if y coordinates are present and non-zero
     has_y = False
     has_nonzero_y = False
-    
+
     for sensor in sensors:
-        if "y" in sensor and sensor["y"] is not None:
+        if isinstance(sensor, Mapping) and _is_finite_number(sensor.get("y")):
             has_y = True
             if abs(sensor["y"]) > 1e-6:  # Non-zero threshold
                 has_nonzero_y = True
                 break
-    
+
     # Check if z coordinates vary (for 1D vs 2D/3D)
-    z_coords = [s.get("z", 0.0) for s in sensors if "z" in s]
+    z_coords = [s["z"] for s in sensors
+                if isinstance(s, Mapping) and _is_finite_number(s.get("z"))]
     z_variance = max(z_coords) - min(z_coords) if z_coords else 0.0
-    
+
     # Determine dimensionality
     if has_nonzero_y:
         return "3d"
@@ -147,74 +156,106 @@ def infer_dimensionality(sensors: List[Dict[str, Any]]) -> str:
         return "2d"  # x-z plane
 
 
-def validate_survey_geometry(geometry: SurveyGeometry) -> List[str]:
-    """Validate survey geometry and return list of errors (empty if valid).
-    
-    Args:
-        geometry: SurveyGeometry instance to validate
-        
-    Returns:
-        List of error messages (empty if valid)
+def _is_finite_number(value: Any) -> bool:
+    """Accept real, finite coordinates, but never boolean values."""
+    try:
+        return isinstance(value, Real) and not isinstance(value, bool) and isfinite(value)
+    except (TypeError, ValueError, OverflowError):
+        return False
+
+
+def validate_sensor_coordinates(
+    sensors: Optional[List[Dict[str, Any]]],
+    dimensionality: str,
+) -> List[str]:
+    """Check coordinate presence and finiteness against the survey dimension.
+
+    A zero coordinate is a valid coordinate in every axis. A 3D survey
+    requires a finite y coordinate, not a nonzero y coordinate.
     """
     errors = []
-    
-    # Validate dimensionality
+    if sensors is None:
+        return errors
+    if not isinstance(sensors, (list, tuple)):
+        return ["Sensors must be a sequence of coordinate mappings"]
+
+    for i, sensor in enumerate(sensors):
+        if not isinstance(sensor, Mapping):
+            errors.append(f"Sensor {i} must be a coordinate mapping")
+            continue
+
+        for axis in ("x", "z"):
+            if axis not in sensor or sensor[axis] is None:
+                errors.append(f"Sensor {i} missing required {axis} coordinate")
+            elif not _is_finite_number(sensor[axis]):
+                errors.append(f"Sensor {i} {axis} coordinate must be a finite number")
+
+        y = sensor.get("y")
+        if y is None:
+            if dimensionality == "3d":
+                errors.append(f"Sensor {i} missing y coordinate for 3D geometry")
+        elif not _is_finite_number(y):
+            errors.append(f"Sensor {i} y coordinate must be a finite number")
+        elif dimensionality == "2d" and abs(y) > 1e-6:
+            errors.append(f"Sensor {i} has non-zero y coordinate for 2D geometry")
+
+    return errors
+
+
+def validate_spatial_bounds(
+    bounds: Dict[str, float],
+    dimensionality: str,
+) -> List[str]:
+    """Validate inclusive survey extents, not positive-volume mesh bounds.
+
+    A point, profile or planar acquisition can legitimately have zero extent
+    along an axis. Reject reversed, missing or non-finite required bounds.
+    """
+    if not isinstance(bounds, Mapping):
+        return ["Bounds must be a mapping"]
+
+    errors = []
+    axes = ("x", "z", "y")
+    for axis in axes:
+        lo_key, hi_key = f"{axis}_min", f"{axis}_max"
+        required = axis != "y" or dimensionality == "3d"
+
+        # In non-3D surveys, absent/null y bounds are legitimate.
+        lo, hi = bounds.get(lo_key), bounds.get(hi_key)
+        if not required and lo is None and hi is None:
+            continue
+
+        for key in (lo_key, hi_key):
+            if key not in bounds:
+                errors.append(f"Missing required bound: {key}")
+            elif not _is_finite_number(bounds[key]):
+                errors.append(f"Bound {key} must be a finite number")
+
+        if _is_finite_number(lo) and _is_finite_number(hi) and lo > hi:
+            errors.append(f"{lo_key} must be less than or equal to {hi_key}")
+
+    return errors
+
+
+def validate_survey_geometry(geometry: SurveyGeometry) -> List[str]:
+    """Validate survey geometry and return errors (empty if valid)."""
+    errors = []
+
     if geometry.dimensionality not in ["1d", "2d", "2.5d", "3d"]:
         errors.append(f"Invalid dimensionality: {geometry.dimensionality}")
-    
-    # Validate units
+
     if geometry.units not in ["m", "ft", "km"]:
         errors.append(f"Invalid units: {geometry.units}")
-    
-    # Validate sensors if present
-    if geometry.sensors:
-        for i, sensor in enumerate(geometry.sensors):
-            if "x" not in sensor or "z" not in sensor:
-                errors.append(f"Sensor {i} missing required x or z coordinate")
-            
-            # For 3D, y should be present and non-zero
-            if geometry.dimensionality == "3d":
-                if "y" not in sensor or sensor.get("y") is None:
-                    errors.append(f"Sensor {i} missing y coordinate for 3D geometry")
-                elif abs(sensor.get("y", 0.0)) < 1e-6:
-                    errors.append(f"Sensor {i} has zero y coordinate for 3D geometry")
-            
-            # For 2D, y can be None or 0, but should be explicit
-            if geometry.dimensionality == "2d" and "y" in sensor:
-                y_val = sensor.get("y")
-                if y_val is not None and abs(y_val) > 1e-6:
-                    errors.append(f"Sensor {i} has non-zero y coordinate for 2D geometry")
-    
-    # Validate bounds if present
-    if geometry.bounds:
-        required_bounds = ["x_min", "x_max", "z_min", "z_max"]
-        for bound in required_bounds:
-            if bound not in geometry.bounds:
-                errors.append(f"Missing required bound: {bound}")
-        
-        # Check bounds consistency
-        if "x_min" in geometry.bounds and "x_max" in geometry.bounds:
-            if geometry.bounds["x_min"] >= geometry.bounds["x_max"]:
-                errors.append("x_min must be less than x_max")
-        
-        if "z_min" in geometry.bounds and "z_max" in geometry.bounds:
-            if geometry.bounds["z_min"] >= geometry.bounds["z_max"]:
-                errors.append("z_min must be less than z_max")
-        
-        # For 3D, y bounds should be present
-        if geometry.dimensionality == "3d":
-            if "y_min" not in geometry.bounds or "y_max" not in geometry.bounds:
-                errors.append("Missing y_min or y_max bounds for 3D geometry")
-            elif geometry.bounds.get("y_min") is not None and geometry.bounds.get("y_max") is not None:
-                if geometry.bounds["y_min"] >= geometry.bounds["y_max"]:
-                    errors.append("y_min must be less than y_max")
-    
-    # Validate CRS if present
+
+    errors.extend(validate_sensor_coordinates(geometry.sensors, geometry.dimensionality))
+
+    if geometry.bounds is not None:
+        errors.extend(validate_spatial_bounds(geometry.bounds, geometry.dimensionality))
+
     if geometry.crs:
         if "type" not in geometry.crs:
             errors.append("CRS missing 'type' field")
         elif geometry.crs["type"] not in ["epsg", "proj", "local"]:
             errors.append(f"Invalid CRS type: {geometry.crs['type']}")
-    
-    return errors
 
+    return errors
