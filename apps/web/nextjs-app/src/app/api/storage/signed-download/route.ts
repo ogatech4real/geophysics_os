@@ -57,14 +57,30 @@ export async function POST(req: Request) {
       if (artifactValidation.runId) {
         const { data: run } = await supabase
           .from("runs")
-          .select("id")
+          .select("id,status")
           .eq("id", artifactValidation.runId)
           .single();
 
-        if (!run) {
+        if (!run || run.status !== "succeeded") {
           // Return 404 to avoid resource enumeration
           return NextResponse.json({ error: "Run not found" }, { status: 404 });
         }
+      }
+      // A staged object is not a published artifact. Require the exact
+      // registered location, not merely a run-owned path.
+      const { data: artifact, error: artifactError } = await supabase
+        .from("artifacts")
+        .select("id")
+        .eq("run_id", artifactValidation.runId!)
+        .eq("bucket", "artifacts")
+        .eq("path", path)
+        .limit(1)
+        .maybeSingle();
+      if (artifactError) {
+        return NextResponse.json({ error: "Artifact lookup failed" }, { status: 500 });
+      }
+      if (!artifact) {
+        return NextResponse.json({ error: "Artifact not found" }, { status: 404 });
       }
     } else if (bucket === "datasets-raw" || bucket === "datasets-norm") {
       // Raw uploads are user/project/file, not necessarily user/dataset/file.

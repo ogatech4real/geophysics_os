@@ -40,10 +40,10 @@ def test_real_ingestion_and_qc_with_mocked_storage():
     assert qc["metrics"]["valid_resistivity_count"] == 5
     assert abs(qc["metrics"]["resistivity_stats"]["mean"] - 17.76) < 1e-6
     update = result["updates"]["dataset"]
-    stored = upload.call_args.kwargs
-    assert update["normalized_uri"] == "supabase://datasets-norm/" + stored["path"]
+    upload.assert_not_called()
+    assert "normalized_uri" not in update
     assert update["raw_dataset_sha256"] == hashlib.sha256(raw).hexdigest()
-    assert update["normalized_dataset_sha256"] == hashlib.sha256(stored["content"]).hexdigest()
+    assert update["normalized_dataset_sha256"] == hashlib.sha256(update["normalized_bytes"]).hexdigest()
     plots = [a for a in result["artifacts"] if a["type"] == "qc_plot"]
     assert len(plots) == 3
     assert all(a["bytes"].startswith(b"\x89PNG\r\n\x1a\n") for a in plots)
@@ -74,21 +74,22 @@ def test_normalized_path_contract_handles_root_and_project_prefixes():
 
 
 def test_dataset_update_failure_cannot_mark_run_succeeded():
+    import pytest
     from worker.main import process_job
+    from worker.errors import PermanentError
     run, payload, _, _ = fixture()
     output = {"status": "succeeded", "artifacts": [], "errors": [],
               "updates": {"dataset": {"id": run["dataset_id"], "normalized_uri": "mock"}}}
     job = {"id": str(uuid4()), "run_id": run["id"], "payload": payload}
-    def db_patch(table, match, body):
-        return [] if table == "datasets" else [{"id": match["id"]}]
-    with patch("worker.main.patch", side_effect=db_patch), \
+    with patch("worker.main.patch") as db_patch, \
          patch("worker.main.finish_workflow_job") as finish, \
+         patch("worker.main.publish_workflow_outputs") as publish, \
          patch("worker.main.select_one", return_value=run), \
          patch("worker.main.execute_workflow", return_value=output), \
-         patch("worker.main.get_required_artifacts", return_value=[]), \
-         patch("worker.main.create_artifacts_batch", return_value={"artifact_ids": [], "failed_types": []}):
-        process_job(job, 1)
-    assert output["status"] == "failed"
-    assert "affected no rows" in output["errors"][0]
+         patch("worker.main.get_required_artifacts", return_value=[]):
+        with pytest.raises(PermanentError, match="hashes"):
+            process_job(job, 1)
+    db_patch.assert_not_called()
+    publish.assert_not_called()
     finish.assert_called_once()
     assert finish.call_args.args[0:3] == (job["id"], 1, "failed")

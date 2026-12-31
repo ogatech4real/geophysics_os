@@ -40,6 +40,7 @@ from .errors import classify_error, create_error_report, PermanentError, Transie
 from .retry import compute_next_run_at, retry_with_backoff
 from .logging import get_logger
 from .health import start_health_server
+from .publication import JobLease, LeaseLost, stage_outputs, publish_workflow_outputs
 
 # Environment (centralized config with validation)
 from .config import SUPABASE_URL, SERVICE_ROLE_KEY, WORKER_ID, WORKER_VERSION, ENGINE_VERSION, validate_environment
@@ -87,9 +88,8 @@ def rpc_lock_next_job():
         rows = r.json()
         if rows:
             job = rows[0]
-            # Ensure attempts is set
-            if "attempts" not in job:
-                job["attempts"] = 1
+            if type(job.get("attempts")) is not int or not 1 <= job["attempts"] <= MAX_WORKFLOW_ATTEMPTS:
+                raise PermanentError("Invalid claimed attempt")
             return job
         return None
     except requests.RequestException as e:
@@ -646,95 +646,54 @@ def finish_workflow_job(job_id: str, attempt: int, status: str,
 
 
 def process_job(job: Dict[str, Any], attempt: int) -> None:
-    """Process a job obtained from lock_next_job; finalize it atomically.
-
-    The claim RPC has already transitioned the run to running. Automatic
-    retries are limited to failures before artifact persistence begins. This
-    prevents unsafe replays of partially published outputs until the artifact
-    idempotency and lease-fencing gate is completed.
-    """
-    job_id = job["id"]
-    run_id = job["run_id"]
-    payload = job.get("payload") or {}
-    if attempt != job.get("attempts", attempt) or not 1 <= attempt <= MAX_WORKFLOW_ATTEMPTS:
+    """Keep the lease renewed throughout computation and fenced publication."""
+    if type(attempt) is not int or attempt != job.get("attempts", attempt) or not 1 <= attempt <= MAX_WORKFLOW_ATTEMPTS:
         raise PermanentError("Invalid workflow claim attempt")
+    with JobLease(job["id"], attempt) as lease:
+        _process_claimed_job(job, attempt, lease)
+
+
+def _process_claimed_job(job, attempt, lease):
+    job_id, run_id = job["id"], job["run_id"]
+    payload = job.get("payload") or {}
     logger.info("job_processing_started", job_id=job_id, run_id=run_id,
                 attempts=attempt, max_attempts=MAX_WORKFLOW_ATTEMPTS)
     start_time = time.time()
-    run_row = None
     workflow_name = "unknown"
-    artifact_ids = []
-    persistence_started = False
-    status = "failed"
-    last_error = None
-    next_run_at = None
-    raised = None
+    manifest, dataset = [], None
+    status, last_error, next_run_at, raised = "failed", None, None, None
 
     try:
         run_row = select_one(
             "runs", {"id": run_id},
             columns="id,workspace_id,created_by,workflow_name,workflow_version,config,config_hash,project_id,created_at,dataset_id",
         )
-        if not run_row:
-            raise PermanentError(f"Run {run_id} not found")
-        if not run_row.get("created_by") or not run_row.get("workspace_id"):
-            raise PermanentError("Run missing tenant ownership")
-        user_id, workspace_id = run_row["created_by"], run_row["workspace_id"]
+        if not run_row or not run_row.get("created_by") or not run_row.get("workspace_id"):
+            raise PermanentError("Claimed run is missing or has no tenant ownership")
         workflow_name = run_row["workflow_name"]
+        if workflow_name not in ("ert_qc", "qc_placeholder", "ert_ip_placeholder"):
+            raise PermanentError("Workflow publication not enabled")
+        lease.ensure_current()
         result = execute_workflow(payload, run_row)
-
-        # Negative results must not publish artifacts.
+        lease.ensure_current()
         if result["status"] == "succeeded":
             required = get_required_artifacts(workflow_name)
             missing = set(required) - {spec["type"] for spec in result["artifacts"]}
             if missing:
-                result["status"] = "failed"
-                result["errors"].append(f"Workflow did not create required artifacts: {sorted(missing)}")
-            else:
-                persistence_started = True
-                artifact_result = create_artifacts_batch(
-                    result["artifacts"], workspace_id, user_id, run_id,
-                )
-                artifact_ids = artifact_result["artifact_ids"]
-                if artifact_result["failed_types"]:
-                    result["status"] = "failed"
-                    result["errors"].append(
-                        f"Artifacts failed to persist: {artifact_result['failed_types']}"
-                    )
-                elif len(artifact_ids) != len(result["artifacts"]):
-                    result["status"] = "failed"
-                    result["errors"].append("Not all artifact specifications were persisted")
-                elif required and not check_required_artifacts(run_id, required):
-                    result["status"] = "failed"
-                    result["errors"].append(f"Required artifacts not found: {required}")
-
-        if result["status"] == "succeeded" and result.get("updates") and "dataset" in result["updates"]:
-            persistence_started = True
-            dataset_updates = dict(result["updates"]["dataset"])
-            dataset_id = dataset_updates.pop("id")
-            try:
-                if dataset_id != run_row.get("dataset_id"):
-                    raise PermanentError("Dataset update does not match the run")
-                updated = patch("datasets", {
-                    "id": dataset_id, "workspace_id": workspace_id, "created_by": user_id,
-                }, dataset_updates)
-                if not updated:
-                    raise PermanentError("Dataset update affected no rows")
-                logger.info("dataset_updated", dataset_id=dataset_id, run_id=run_id)
-            except Exception as e:
-                logger.error("dataset_update_failed", error=e, dataset_id=dataset_id, run_id=run_id)
-                result["status"] = "failed"
-                result["errors"].append(f"Dataset update failed: {e}")
-
-        status = "succeeded" if result["status"] == "succeeded" else "failed"
-        if status == "failed":
+                raise PermanentError(f"Workflow did not create required artifacts: {sorted(missing)}")
+            manifest, dataset = stage_outputs(result, run_row, attempt, lease)
+            status = "succeeded"
+        else:
             last_error = "; ".join(result["errors"]) or "Workflow failed"
+    except LeaseLost:
+        # No mutation from a stale or ambiguous lease, even to report failure.
+        raise
     except Exception as error:
         transient, error_type = classify_error(error)
-        if transient and not persistence_started and attempt < MAX_WORKFLOW_ATTEMPTS:
+        # Staging writes are immutable and attempt-scoped; retrying with a new
+        # attempt cannot overwrite or publish any prior attempt's objects.
+        if transient and attempt < MAX_WORKFLOW_ATTEMPTS:
             status = "queued"
-            # compute_backoff_delay(1) is intentionally zero for an initial
-            # operation; scheduling a retry must use the next attempt number.
             next_run_at = compute_next_run_at(attempt + 1)
             last_error = str(error) or error_type
             raised = TransientError(last_error)
@@ -742,14 +701,19 @@ def process_job(job: Dict[str, Any], attempt: int) -> None:
             status = "failed"
             last_error = json.dumps(create_error_report(error, {
                 "workflow": workflow_name, "run_id": run_id, "job_id": job_id,
-                "error_type": error_type, "persistence_started": persistence_started,
+                "error_type": error_type,
             }))
             raised = PermanentError(str(error) or error_type)
 
-    # Keep this OUTSIDE the processing exception handler: an ambiguous DB
-    # response must never cause re-execution or downgrade of a committed run.
+    # A failed heartbeat stops all mutation. The DB also checks the lease
+    # after locking the job and run. Ambiguous completion must never downgrade
+    # success or replay handler code; it is resolved by exact RPC replay/expiry.
     try:
-        finish_workflow_job(job_id, attempt, status, last_error, next_run_at)
+        lease.ensure_current()
+        if status == "succeeded":
+            publish_workflow_outputs(job_id, attempt, manifest, dataset)
+        else:
+            finish_workflow_job(job_id, attempt, status, last_error, next_run_at)
     except Exception as error:
         logger.error("job_transition_unconfirmed", error=error, job_id=job_id,
                      run_id=run_id, attempts=attempt, intended_status=status)
@@ -757,10 +721,9 @@ def process_job(job: Dict[str, Any], attempt: int) -> None:
     duration_ms = (time.time() - start_time) * 1000
     if status == "succeeded":
         _metrics["jobs_succeeded_count"] += 1
-        _metrics["artifacts_created_count"] += len(artifact_ids)
+        _metrics["artifacts_created_count"] += len(manifest)
         logger.info("job_completed", job_id=job_id, run_id=run_id,
-                    workflow_name=workflow_name, duration_ms=duration_ms,
-                    artifact_count=len(artifact_ids))
+                    workflow_name=workflow_name, duration_ms=duration_ms, artifact_count=len(manifest))
     elif status == "queued":
         _metrics["jobs_retried_count"] += 1
         logger.warning("job_retry_scheduled", job_id=job_id, run_id=run_id,

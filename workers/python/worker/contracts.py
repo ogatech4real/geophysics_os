@@ -49,7 +49,11 @@ class WorkflowResult(TypedDict):
 # Ingestion Contracts
 # ============================================================================
 
-class IngestionInput(TypedDict):
+class _IngestionOptions(TypedDict, total=False):
+    defer_normalized_upload: bool
+
+
+class IngestionInput(_IngestionOptions):
     """Input for the ingestion pipeline."""
     dataset_id: str
     raw_uri: str

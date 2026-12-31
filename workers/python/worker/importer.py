@@ -38,9 +38,9 @@ def normalized_storage_path(raw_path: str, dataset_id: str) -> str:
 def run_ingestion(input: IngestionInput) -> IngestionOutput:
     """Run ingestion pipeline.
     
-    This is a pure, deterministic function:
+    Normalization is deterministic; Storage access is not a pure operation:
     - Downloads from Storage (read-only side effect)
-    - Uploads normalized data to Storage (write side effect)
+    - Legacy callers upload normalized data; leased workflows defer publication
     - Does NOT create database records (orchestrator does that)
     
     Args:
@@ -245,23 +245,20 @@ def run_ingestion(input: IngestionInput) -> IngestionOutput:
         # 8. Compute normalized hash
         normalized_sha256 = sha256_bytes(normalized_bytes)
         
-        # 9. Upload normalized dataset to Storage.
-        norm_path = normalized_storage_path(raw_path, input["dataset_id"])
+        # Leased workflows return bytes only; the orchestrator stages them
+        # under an immutable attempt path. Preserve the standalone legacy API.
+        if not input.get("defer_normalized_upload", False):
+            norm_path = normalized_storage_path(raw_path, input["dataset_id"])
+            try:
+                upload_to_storage(
+                    bucket="datasets-norm", path=norm_path, content=normalized_bytes,
+                    content_type="application/json", user_id=user_id,
+                )
+            except TransientError:
+                raise
+            except Exception as e:
+                errors.append(f"Normalized dataset upload failed: {e}")
 
-        try:
-            upload_to_storage(
-                bucket="datasets-norm",
-                path=norm_path,
-                content=normalized_bytes,
-                content_type="application/json",
-                user_id=user_id,
-            )
-        except TransientError:
-            raise
-        except Exception as e:
-            errors.append(f"Normalized dataset upload failed: {e}")
-            # Continue anyway - hash is computed
-        
         # Convert canonical to dict for output
         from dataclasses import asdict
         canonical_dict = asdict(canonical)

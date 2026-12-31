@@ -26,7 +26,7 @@ def test_transient_error_requeues_with_delay_then_stops(attempt):
     with patch("worker.main.select_one", return_value=RUN), \
          patch("worker.main.execute_workflow", side_effect=TransientError("temporary storage outage")), \
          patch("worker.main.finish_workflow_job") as finish, \
-         patch("worker.main.create_artifacts_batch") as persist:
+         patch("worker.main.stage_outputs") as persist:
         before = datetime.now(timezone.utc)
         with pytest.raises(TransientError if attempt < 3 else PermanentError):
             main.process_job({**JOB, "attempts": attempt}, attempt)
@@ -56,7 +56,7 @@ def test_permanent_input_failure_never_requeues():
 def test_failed_result_cannot_publish_even_if_handler_returns_artifacts():
     with patch("worker.main.select_one", return_value=RUN), \
          patch("worker.main.execute_workflow", return_value=result("failed", [{"type": "qc_summary"}], ["invalid"])), \
-         patch("worker.main.create_artifacts_batch") as persist, \
+         patch("worker.main.stage_outputs") as persist, \
          patch("worker.main.finish_workflow_job") as finish:
         main.process_job(JOB, 1)
     persist.assert_not_called()
@@ -68,35 +68,42 @@ def test_optional_artifact_failure_prevents_false_success():
     with patch("worker.main.select_one", return_value=RUN), \
          patch("worker.main.execute_workflow", return_value=workflow), \
          patch("worker.main.get_required_artifacts", return_value=["qc_summary"]), \
-         patch("worker.main.create_artifacts_batch", return_value={"artifact_ids": ["summary"], "failed_types": ["qc_plot"]}), \
+         patch("worker.main.stage_outputs", side_effect=PermanentError("qc_plot failed")), \
+         patch("worker.main.publish_workflow_outputs") as publish, \
          patch("worker.main.finish_workflow_job") as finish:
-        main.process_job(JOB, 1)
+        with pytest.raises(PermanentError):
+            main.process_job(JOB, 1)
+    publish.assert_not_called()
     assert finish.call_args.args[2] == "failed"
     assert "qc_plot" in finish.call_args.args[3]
 
 
-def test_transient_failure_after_artifact_persistence_begins_is_not_replayed():
+def test_transient_staging_failure_can_retry_under_a_new_attempt():
     with patch("worker.main.select_one", return_value=RUN), \
          patch("worker.main.execute_workflow", return_value=result(artifacts=[{"type": "qc_summary"}])), \
          patch("worker.main.get_required_artifacts", return_value=["qc_summary"]), \
-         patch("worker.main.create_artifacts_batch", side_effect=TransientError("unknown publish outcome")), \
+         patch("worker.main.stage_outputs", side_effect=TransientError("unknown stage outcome")), \
+         patch("worker.main.publish_workflow_outputs") as publish, \
          patch("worker.main.finish_workflow_job") as finish:
-        with pytest.raises(PermanentError):
+        with pytest.raises(TransientError):
             main.process_job(JOB, 1)
-    assert finish.call_args.args[2] == "failed"
+    publish.assert_not_called()
+    assert finish.call_args.args[2] == "queued"
 
 
 def test_ambiguous_completion_never_reexecutes_or_downgrades_success():
     with patch("worker.main.select_one", return_value=RUN), \
          patch("worker.main.execute_workflow", return_value=result()) as execute, \
          patch("worker.main.get_required_artifacts", return_value=[]), \
-         patch("worker.main.create_artifacts_batch", return_value={"artifact_ids": [], "failed_types": []}), \
-         patch("worker.main.finish_workflow_job", side_effect=TransientError("lost completion response")) as finish, \
+         patch("worker.main.stage_outputs", return_value=([], None)), \
+         patch("worker.main.publish_workflow_outputs", side_effect=TransientError("lost completion response")) as publish, \
+         patch("worker.main.finish_workflow_job") as finish, \
          patch("worker.main.patch") as db_patch:
         with pytest.raises(TransientError):
             main.process_job(JOB, 1)
     execute.assert_called_once()
-    finish.assert_called_once_with("job", 1, "succeeded", None, None)
+    publish.assert_called_once_with("job", 1, [], None)
+    finish.assert_not_called()
     db_patch.assert_not_called()
 
 
@@ -104,12 +111,12 @@ def test_completion_http_retry_replays_exactly_same_transition():
     response = Mock()
     response.json.return_value = True
     with patch("worker.main.requests.post", side_effect=[requests.Timeout("response lost"), response]) as post:
-        main.finish_workflow_job("job", 1, "succeeded")
+        main.finish_workflow_job("job", 1, "failed", "invalid")
     assert post.call_count == 2
     assert post.call_args_list[0] == post.call_args_list[1]
     body = post.call_args.kwargs["json"]
     assert body["p_job_id"] == "job" and body["p_attempt"] == 1
-    assert body["p_worker_id"] == main.WORKER_ID and body["p_status"] == "succeeded"
+    assert body["p_worker_id"] == main.WORKER_ID and body["p_status"] == "failed"
 
 
 def test_stale_claim_rejection_not_retried():

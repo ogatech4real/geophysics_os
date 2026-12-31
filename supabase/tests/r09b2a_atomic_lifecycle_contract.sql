@@ -23,7 +23,7 @@ begin
      and current_setting('qa.r09b2a_fail_claim', true) = 'on' then
     raise check_violation using message = 'R09B2A claim failure';
   end if;
-  if tg_table_name = 'runs' and new.status = 'succeeded'
+  if tg_table_name = 'runs' and new.status = 'failed'
      and current_setting('qa.r09b2a_fail_finish', true) = 'on' then
     raise check_violation using message = 'R09B2A completion failure';
   end if;
@@ -91,13 +91,13 @@ begin
     raise exception 'Claim did not atomically transition run and job';
   end if;
   select started_at into original_start from public.runs where id=r_id;
-  if public.finish_workflow_job(j_id,'qa-b',1,'succeeded',null,null,'w','e') then
+  if public.finish_workflow_job(j_id,'qa-b',1,'failed','wrong worker',null,'w','e') then
     raise exception 'Wrong worker finalized a claim';
   end if;
 
   perform set_config('qa.r09b2a_fail_finish','on',true);
   begin
-    perform public.finish_workflow_job(j_id,'qa-a',1,'succeeded',null,null,'w','e');
+    perform public.finish_workflow_job(j_id,'qa-a',1,'failed','test rollback',null,'w','e');
     raise exception 'Expected completion failure';
   exception when check_violation then
     if sqlerrm <> 'R09B2A completion failure' then raise; end if;
@@ -126,7 +126,7 @@ begin
     update public.jobs set next_run_at=now()-interval '1 second' where id=j_id;
     select * into claim from public.lock_next_job('qa-a');
     if claim.id is distinct from j_id or claim.attempts is distinct from i+1
-       or public.finish_workflow_job(j_id,'qa-a',i,'succeeded',null,null,'w','e') then
+       or public.finish_workflow_job(j_id,'qa-a',i,'failed','stale',null,'w','e') then
       raise exception 'Attempt fencing failed';
     end if;
   end loop;

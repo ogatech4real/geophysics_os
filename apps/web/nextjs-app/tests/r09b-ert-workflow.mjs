@@ -231,4 +231,65 @@ export async function verifyErtWorkflow({ a, b, aProject, bProject, request, ok,
     assert.equal(completed.jobs[0].next_run_at, null);
   }
   console.log("PASS R09B.2A competing HTTP claims, delayed retry, stale rejection and real worker completion");
+
+  // Simulate a process disappearing after staging a real object, with no
+  // publication RPC. Only the disposable CI fixture's clock is accelerated.
+  const crashDataset = await register(a,aProject,fixture);
+  const crashRun = await request(a,"/api/runs",201,config(crashDataset,aProject));
+  const crashed = ok(await admin.rpc("lock_next_job",{worker_id:"r09b2b-crashed"}),"Crash claim")[0];
+  assert.equal(crashed.run_id,crashRun.run.id);
+  const leaseArgs = {p_job_id:crashed.id,p_worker_id:"r09b2b-crashed",p_attempt:1};
+  assert.ok((await a.sdk.rpc("renew_workflow_lease",leaseArgs)).error);
+  assert.equal(ok(await admin.rpc("renew_workflow_lease",leaseArgs),"Renew lease"),true);
+  const staged = Buffer.from('{"abandoned":true}');
+  const abandonedPath = a.id+"/"+crashRun.run.id+"/attempt-1/"+sha256(staged)+"/summary.json";
+  ok(await admin.storage.from("artifacts").upload(abandonedPath,new Blob([staged],{type:"application/json"}),
+    {contentType:"application/json",upsert:false}),"Stage abandoned object");
+  await request(a,"/api/storage/signed-download",404,{bucket:"artifacts",path:abandonedPath});
+  assert.ok((await a.sdk.storage.from("artifacts").createSignedUrl(abandonedPath,60)).error);
+  ok(await admin.from("jobs").update({lease_expires_at:new Date(Date.now()-1000).toISOString()})
+    .eq("id",crashed.id).select("id").single(),"Expire synthetic lease");
+  assert.equal(ok(await admin.rpc("renew_workflow_lease",leaseArgs),"Expired renewal"),false);
+  assert.deepEqual(ok(await admin.rpc("lock_next_job",{worker_id:"r09b2b-sweeper"}),"Recover expired lease"),[]);
+  const recovered = await details(a,crashRun.run.id);
+  assert.equal(recovered.run.status,"queued");
+  assert.equal(recovered.jobs[0].status,"queued");
+  assert.equal(recovered.jobs[0].attempts,1);
+  assert.equal(recovered.jobs[0].lease_expires_at,null);
+  assert.equal(recovered.artifacts.length,0);
+  assert.match(recovered.jobs[0].last_error,/lease expired/);
+  assertUnnormalizedDataset((await request(a,"/api/datasets",200)).find(d=>d.id===crashDataset.id));
+  ok(await admin.from("jobs").update({next_run_at:new Date(Date.now()-1000).toISOString()})
+    .eq("id",crashed.id).select("id").single(),"Make expired job due");
+  await processQueuedRun(crashRun.run.id,2);
+  const recoveredDone = await details(a,crashRun.run.id);
+  assert.equal(recoveredDone.run.status,"succeeded");
+  const completedJob = recoveredDone.jobs[0];
+  assert.equal(completedJob.status,"succeeded");
+  assert.equal(completedJob.attempts,2);
+  assert.equal(completedJob.lease_expires_at,null);
+  assert.equal(recoveredDone.artifacts.length,4);
+  for (const artifact of recoveredDone.artifacts) {
+    assert.ok(artifact.path.includes("/attempt-2/"));
+    assert.equal(artifact.metadata.attempt,2);
+    assert.equal(sha256(await readSigned(a,"artifacts",artifact.path)),artifact.content_sha256);
+  }
+  const recoveredDataset=(await request(a,"/api/datasets",200)).find(d=>d.id===crashDataset.id);
+  assert.ok(recoveredDataset.normalized_uri.includes("/attempt-2/"));
+  const recoveredNormPath=recoveredDataset.normalized_uri.slice("supabase://datasets-norm/".length);
+  assert.equal(sha256(await readSigned(a,"datasets-norm",recoveredNormPath)),recoveredDataset.normalized_dataset_sha256);
+  await request(a,"/api/storage/signed-download",404,{bucket:"artifacts",path:abandonedPath});
+  assert.ok((await a.sdk.storage.from("artifacts").createSignedUrl(abandonedPath,60)).error);
+  const replay = {p_job_id:crashed.id,p_worker_id:completedJob.completion_worker_id,p_attempt:2,
+    p_artifacts:completedJob.completion_manifest.artifacts,p_dataset:completedJob.completion_manifest.dataset,
+    p_worker_version:recoveredDone.run.worker_version,p_engine_version:recoveredDone.run.engine_version};
+  assert.ok((await a.sdk.rpc("publish_workflow_outputs",replay)).error);
+  assert.equal(ok(await admin.rpc("publish_workflow_outputs",replay),"Identical publish replay"),true);
+  assert.equal(ok(await admin.rpc("publish_workflow_outputs",{...replay,p_worker_id:"r09b2b-crashed",p_attempt:1}),
+    "Stale attempt publication"),false);
+  assert.equal(ok(await admin.rpc("publish_workflow_outputs",{...replay,p_dataset:{...replay.p_dataset,extra:true}}),
+    "Changed manifest replay"),false);
+  assert.equal((await details(a,crashRun.run.id)).artifacts.length,4);
+  console.log("PASS R09B.2B expired-lease recovery, abandoned object isolation, real attempt-2 output hashes and exact publication replay");
+
 }

@@ -9,7 +9,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Dict, Any
 from ..contracts import WorkflowResult, WorkflowContext, IngestionInput
-from ..importer import run_ingestion, normalized_storage_path
+from ..importer import run_ingestion
 from ..utils.storage import parse_storage_uri
 from ..utils.security import validate_storage_operation
 from uuid import UUID
@@ -99,6 +99,7 @@ def handle_ert_qc(
         dataset_id=dataset_id, raw_uri=dataset_row["raw_uri"],
         raw_bucket=raw_bucket, raw_path=raw_path, method=dataset_row["method"],
         format=dataset_row["format"], config=run_row.get("config") or {},
+        defer_normalized_upload=True,
     )
     ingestion_output = run_ingestion(ingestion_input)
     if ingestion_output["status"] != "succeeded":
@@ -262,12 +263,9 @@ def handle_ert_qc(
                 ))
 
         # Prepare dataset updates
-        norm_path = normalized_storage_path(raw_path, dataset_id)
-        norm_uri = f"supabase://datasets-norm/{norm_path}"
-
         updates["dataset"] = {
             "id": dataset_id,
-            "normalized_uri": norm_uri,
+            "normalized_bytes": ingestion_output["normalized_bytes"],
             "normalized_dataset_sha256": ingestion_output["normalized_sha256"],
             "raw_dataset_sha256": ingestion_output["raw_sha256"],
         }
