@@ -70,16 +70,23 @@ jobs:
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run lint
 
+      - name: Validation and session contract regression tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run test:contracts
+
       - name: Production build (no deployment)
+        id: build
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run build
 
-      # R08B.1 remains diagnostic until Supabase and Zod upgrades. A vulnerability report must be reviewed before
-      # release; green compilation alone is explicitly not release approval.
-      - name: Production dependency advisory report (diagnostic)
+      - name: Isolated HTTP security smoke tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: npm run test:smoke
+
+      # Fail the baseline on any known production dependency advisory.
+      - name: Production dependency security gate
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        continue-on-error: true
-        run: npm audit --omit=dev --audit-level=high
+        run: npm audit --omit=dev --audit-level=low
 
       - name: Verify dependency inputs remain unchanged
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}

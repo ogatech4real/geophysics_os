@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { supabaseServer } from "@/lib/supabase/server";
+import { z } from "zod";
 import { ProjectCreateSchema } from "@/lib/schemas";
 
 export async function GET() {
@@ -25,7 +26,7 @@ export async function POST(req: Request) {
 
   const body = await req.json().catch(() => ({}));
   const parsed = ProjectCreateSchema.safeParse(body);
-  if (!parsed.success) return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
+  if (!parsed.success) return NextResponse.json({ error: z.flattenError(parsed.error) }, { status: 400 });
 
   // FIX: Use get_user_workspace_id() instead of current_workspace_id()
   const { data: ws, error: wsErr } = await supabase.rpc("get_user_workspace_id");

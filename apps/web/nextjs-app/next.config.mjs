@@ -5,7 +5,23 @@ const nextConfig = {
     optimizePackageImports: ["framer-motion"],
   },
   async headers() {
+    const privateRoutes = [
+      "/api/:path*",
+      "/auth/:path*",
+      "/projects/:path*",
+      "/runs/:path*",
+      "/datasets/:path*",
+      "/artifacts/:path*",
+    ];
     return [
+      ...privateRoutes.map((source) => ({
+        source,
+        headers: [
+          { key: "Cache-Control", value: "private, no-store, max-age=0, must-revalidate" },
+          { key: "Expires", value: "0" },
+          { key: "Pragma", value: "no-cache" },
+        ],
+      })),
       {
         source: "/:path*",
         headers: [

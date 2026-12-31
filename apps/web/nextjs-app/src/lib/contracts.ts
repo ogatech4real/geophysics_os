@@ -11,9 +11,9 @@ import { z } from "zod";
 // ============================================================================
 
 export const RunCreateSchema = z.object({
-  project_id: z.string().uuid().nullable(),
+  project_id: z.guid().nullable(),
   workflow_name: z.string().min(1),
-  config: z.record(z.unknown()),
+  config: z.record(z.string(), z.unknown()),
 });
 
 export type RunCreate = z.infer<typeof RunCreateSchema>;
@@ -25,11 +25,11 @@ export type RunCreate = z.infer<typeof RunCreateSchema>;
 export const WorkflowPayloadSchema = z.object({
   workflow_name: z.string(),
   workflow_version: z.string().optional(),
-  run_id: z.string().uuid().optional(),
-  workspace_id: z.string().uuid().optional(),
-  created_by: z.string().uuid().optional(),
-  config: z.record(z.unknown()),
-  dataset_id: z.string().uuid().optional(),
+  run_id: z.guid().optional(),
+  workspace_id: z.guid().optional(),
+  created_by: z.guid().optional(),
+  config: z.record(z.string(), z.unknown()),
+  dataset_id: z.guid().optional(),
   method: z.string().optional(),
   format: z.string().optional(),
   raw_uri: z.string().optional(),
@@ -57,8 +57,8 @@ export type InterpretationOutput = z.infer<typeof InterpretationOutputSchema>;
 export const InterpretationArtifactSchema = z.object({
   type: z.literal("interpretation"),
   generated_at: z.string(),
-  run_id: z.string().uuid(),
-  source_qc_artifact_id: z.string().uuid(),
+  run_id: z.guid(),
+  source_qc_artifact_id: z.guid(),
   interpretation: InterpretationOutputSchema,
   // Versioning metadata
   prompt_version: z.string(),

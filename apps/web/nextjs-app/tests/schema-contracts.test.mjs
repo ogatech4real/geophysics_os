@@ -1,0 +1,78 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { z } from "zod";
+import {
+  RunCreateSchema, WorkflowPayloadSchema, InterpretationOutputSchema,
+  InterpretationArtifactSchema, ArtifactMetadataSchema,
+} from "../src/lib/contracts.ts";
+import { ProjectCreateSchema } from "../src/lib/schemas.ts";
+import { Workflows } from "../src/lib/workflows/registry.ts";
+
+const id = "a4edcbf1-029a-42c3-8fe0-8e24329e3025";
+const legacyId = "00000000-0000-0000-0000-000000000001";
+const config = { method: "ERT", count: 4, nested: { values: [1, 2, null] } };
+const interpretation = {
+  summary: "QC completed", key_findings: ["Verified"],
+  qc_flags: [], recommended_next_steps: ["Review plots"],
+};
+
+test("run creation retains arbitrary JSON configuration and nullable project ID", () => {
+  const payload = { project_id: null, workflow_name: "ert_qc", config };
+  assert.deepEqual(RunCreateSchema.parse(payload), payload);
+  assert.equal(RunCreateSchema.safeParse({ ...payload, project_id: legacyId }).success, true);
+});
+
+test("run creation rejects malformed IDs, missing configuration and array configuration", () => {
+  const base = { project_id: id, workflow_name: "ert_qc", config };
+  for (const bad of [
+    { ...base, project_id: "invalid" }, { ...base, config: undefined },
+    { ...base, config: [] }, { ...base, workflow_name: "" },
+  ]) assert.equal(RunCreateSchema.safeParse(bad).success, false);
+});
+
+test("worker payload preserves optional linkage and arbitrary nested configuration", () => {
+  const payload = { workflow_name: "ert_qc", config, run_id: id, dataset_id: legacyId };
+  assert.deepEqual(WorkflowPayloadSchema.parse(payload), payload);
+  assert.equal(WorkflowPayloadSchema.safeParse({ ...payload, workspace_id: "invalid" }).success, false);
+});
+
+test("interpretation schema accepts the current output and rejects non-string findings", () => {
+  assert.deepEqual(InterpretationOutputSchema.parse(interpretation), interpretation);
+  const parsed = InterpretationOutputSchema.safeParse({ ...interpretation, key_findings: [42] });
+  assert.equal(parsed.success, false);
+  assert.ok(parsed.error instanceof z.ZodError);
+  assert.deepEqual(parsed.error.issues[0].path, ["key_findings", 0]);
+});
+
+test("interpretation artifact preserves provenance and validates source IDs", () => {
+  const artifact = {
+    type: "interpretation", generated_at: "2026-01-01T00:00:00Z",
+    run_id: id, source_qc_artifact_id: legacyId, interpretation,
+    prompt_version: "1.0.0", model_id: "test-model", input_artifact_sha256: "test-hash",
+  };
+  assert.deepEqual(InterpretationArtifactSchema.parse(artifact), artifact);
+  assert.equal(InterpretationArtifactSchema.safeParse({ ...artifact, source_qc_artifact_id: "invalid" }).success, false);
+});
+
+test("project creation preserves flattened validation details and input boundaries", () => {
+  assert.deepEqual(ProjectCreateSchema.parse({ name: "ERT survey", description: null }), { name: "ERT survey", description: null });
+  const parsed = ProjectCreateSchema.safeParse({ name: "X", description: "A".repeat(2001) });
+  assert.equal(parsed.success, false);
+  const details = z.flattenError(parsed.error);
+  assert.ok(details.fieldErrors.name.length);
+  assert.ok(details.fieldErrors.description.length);
+});
+
+test("artifact metadata accepts provenance and rejects invalid byte counts", () => {
+  const metadata = { content_type: "application/json", bytes: 12, engine_version: "0.2.0" };
+  assert.deepEqual(ArtifactMetadataSchema.parse(metadata), metadata);
+  assert.equal(ArtifactMetadataSchema.safeParse({ ...metadata, bytes: "12" }).success, false);
+});
+
+test("workflow registry accepts legacy dataset ID format and rejects malformed IDs", () => {
+  assert.equal(Workflows.length, 3);
+  const ert = Workflows.find((workflow) => workflow.name === "ert_qc");
+  assert.ok(ert);
+  assert.equal(ert.configSchema.safeParse({ dataset_id: legacyId }).success, true);
+  assert.equal(ert.configSchema.safeParse({ dataset_id: "invalid" }).success, false);
+});

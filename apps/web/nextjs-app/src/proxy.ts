@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
+import { createProxySessionBridge } from "@/lib/supabase/proxy-session";
 import { rateLimiters } from "@/lib/rate-limit/rate-limit";
 
 /**
@@ -8,28 +9,20 @@ import { rateLimiters } from "@/lib/rate-limit/rate-limit";
  * Note: Do NOT write to DB from proxy
  */
 export async function proxy(req: NextRequest) {
-  const res = NextResponse.next();
+  const session = createProxySessionBridge(req);
 
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     {
-      cookies: {
-        getAll() {
-          return req.cookies.getAll();
-        },
-        setAll(cookies) {
-          cookies.forEach(({ name, value, options }) => {
-            res.cookies.set(name, value, options);
-          });
-        },
-      },
+      cookies: session.cookies,
     }
   );
 
   const {
     data: { user },
   } = await supabase.auth.getUser();
+  const res = session.response;
 
   const path = req.nextUrl.pathname;
 
@@ -42,7 +35,7 @@ export async function proxy(req: NextRequest) {
     const url = req.nextUrl.clone();
     url.pathname = "/login";
     url.searchParams.set("intent", "login");
-    return NextResponse.redirect(url);
+    return session.applyTo(NextResponse.redirect(url));
   }
 
   // Rate limit auth endpoints (IP-based only, per-email done in route handlers)
@@ -53,7 +46,7 @@ export async function proxy(req: NextRequest) {
     if (!success) {
       // Do NOT write to DB from proxy
       // Logging will happen in route handlers
-      return NextResponse.json(
+      return session.applyTo(NextResponse.json(
         { error: "Rate limit exceeded" },
         {
           status: 429,
@@ -63,7 +56,7 @@ export async function proxy(req: NextRequest) {
             "X-RateLimit-Reset": reset.toString(),
           },
         }
-      );
+      ));
     }
 
     // Add rate limit headers
@@ -78,7 +71,7 @@ export async function proxy(req: NextRequest) {
       const { success, limit, remaining, reset } = await rateLimiters.aiUser.limit(`ai:${user.id}`);
       if (!success) {
         // Do NOT write to DB from proxy
-        return NextResponse.json(
+        return session.applyTo(NextResponse.json(
           { error: "Rate limit exceeded" },
           {
             status: 429,
@@ -88,7 +81,7 @@ export async function proxy(req: NextRequest) {
               "X-RateLimit-Reset": reset.toString(),
             },
           }
-        );
+        ));
       }
       res.headers.set("X-RateLimit-Limit", limit.toString());
       res.headers.set("X-RateLimit-Remaining", remaining.toString());
@@ -98,7 +91,7 @@ export async function proxy(req: NextRequest) {
         `storage_upload:${user.id}`
       );
       if (!success) {
-        return NextResponse.json(
+        return session.applyTo(NextResponse.json(
           { error: "Rate limit exceeded" },
           {
             status: 429,
@@ -108,7 +101,7 @@ export async function proxy(req: NextRequest) {
               "X-RateLimit-Reset": reset.toString(),
             },
           }
-        );
+        ));
       }
       res.headers.set("X-RateLimit-Limit", limit.toString());
       res.headers.set("X-RateLimit-Remaining", remaining.toString());
@@ -118,7 +111,7 @@ export async function proxy(req: NextRequest) {
         `runs_post:${user.id}`
       );
       if (!success) {
-        return NextResponse.json(
+        return session.applyTo(NextResponse.json(
           { error: "Rate limit exceeded" },
           {
             status: 429,
@@ -128,7 +121,7 @@ export async function proxy(req: NextRequest) {
               "X-RateLimit-Reset": reset.toString(),
             },
           }
-        );
+        ));
       }
       res.headers.set("X-RateLimit-Limit", limit.toString());
       res.headers.set("X-RateLimit-Remaining", remaining.toString());
@@ -144,6 +137,7 @@ export const config = {
     "/projects/:path*",
     "/runs/:path*",
     "/datasets/:path*",
+    "/artifacts/:path*",
     "/api/auth/:path*",
     "/api/ai/:path*",
     "/api/storage/:path*",

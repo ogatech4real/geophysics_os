@@ -4,7 +4,7 @@ import { ProjectHubClient } from "./ProjectHubClient";
 import { supabaseServer } from "@/lib/supabase/server";
 
 async function fetchProject(projectId: string) {
-  const supabase = await supabaseServer();
+  const supabase = await supabaseServer({ readOnly: true });
   
   const { data: authData, error: authErr } = await supabase.auth.getUser();
   if (authErr || !authData.user) return null;

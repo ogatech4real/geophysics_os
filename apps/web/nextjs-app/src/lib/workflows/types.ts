@@ -4,6 +4,6 @@ export type WorkflowPlugin = {
   name: string;
   version: string;
   description: string;
-  configSchema: z.ZodTypeAny;
+  configSchema: z.ZodType;
   expectedArtifacts: string[];
 };

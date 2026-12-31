@@ -26,7 +26,7 @@ export const Workflows: WorkflowPlugin[] = [
     version: "0.1.0",
     description: "ERT QC workflow (will be implemented in Phase 1-2).",
     configSchema: z.object({
-      dataset_id: z.string().uuid().optional(),
+      dataset_id: z.guid().optional(),
       method: z.string().optional(),
       format: z.string().optional(),
     }),

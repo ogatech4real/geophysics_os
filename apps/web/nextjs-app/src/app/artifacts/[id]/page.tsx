@@ -4,7 +4,7 @@ import { ArtifactPreview } from "@/components/artifacts/ArtifactPreview";
 import { supabaseServer } from "@/lib/supabase/server";
 
 async function fetchArtifact(id: string) {
-  const supabase = await supabaseServer();
+  const supabase = await supabaseServer({ readOnly: true });
   
   const { data: authData, error: authErr } = await supabase.auth.getUser();
   if (authErr || !authData.user) return null;

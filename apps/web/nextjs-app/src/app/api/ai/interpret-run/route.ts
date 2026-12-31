@@ -148,7 +148,7 @@ export async function POST(req: Request) {
         error: {
           type: "schema_validation_error",
           message: "Interpretation output did not match expected schema",
-          details: error.errors,
+          details: error.issues,
         },
         prompt_version: promptVersion,
         model_id: modelId,
@@ -164,7 +164,7 @@ export async function POST(req: Request) {
       });
       
       return NextResponse.json(
-        { error: "Interpretation schema validation failed", details: error.errors },
+        { error: "Interpretation schema validation failed", details: error.issues },
         { status: 400 }
       );
     }
