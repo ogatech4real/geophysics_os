@@ -26,7 +26,7 @@ export async function verifyErtWorkflow({ a, b, aProject, bProject, request, ok 
   async function details(user, runId) {
     return request(user, "/api/runs/details?run_id=" + runId, 200);
   }
-  async function process(runId) {
+  async function processQueuedRun(runId) {
     const execution = spawnSync("python", [resolve(repo, "workers/python/tests/r09b_worker_once.py"), runId], {
       cwd: repo, stdio: "inherit", timeout: 120000,
       env: {...process.env, SUPABASE_URL:"http://127.0.0.1:54321", MPLBACKEND:"Agg",
@@ -83,7 +83,7 @@ export async function verifyErtWorkflow({ a, b, aProject, bProject, request, ok 
   await request(b, "/api/runs/details?run_id=" + id, 404);
   console.log("PASS R09B atomic queue creation and dataset linkage");
 
-  await process(id);
+  await processQueuedRun(id);
   const done = await details(a,id);
   assert.equal(done.run.status,"succeeded", "Run did not succeed");
   assert.equal(done.jobs[0].status,"succeeded","Job did not succeed");
@@ -129,7 +129,7 @@ export async function verifyErtWorkflow({ a, b, aProject, bProject, request, ok 
   const failed = await request(a,"/api/runs",201,{
     project_id:aProject.id,dataset_id:bad.id,workflow_name:"ert_qc",config:{},
   });
-  await process(failed.run.id);
+  await processQueuedRun(failed.run.id);
   const failure = await details(a,failed.run.id);
   assert.equal(failure.run.status,"failed");
   assert.equal(failure.jobs[0].status,"failed");
@@ -147,7 +147,7 @@ export async function verifyErtWorkflow({ a, b, aProject, bProject, request, ok 
   const forgedRun = await request(a,"/api/runs",201,{
     project_id:aProject.id,dataset_id:forged.id,workflow_name:"ert_qc",config:{},
   });
-  await process(forgedRun.run.id);
+  await processQueuedRun(forgedRun.run.id);
   const denied = await details(a,forgedRun.run.id);
   assert.equal(denied.run.status,"failed");
   assert.equal(denied.jobs[0].status,"failed");

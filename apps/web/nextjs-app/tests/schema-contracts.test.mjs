@@ -89,3 +89,35 @@ test("deterministic config hashing includes nested fields and array order", asyn
   assert.notEqual(hashConfig({ a: { x: 1 } }), hashConfig({ a: { x: 2 } }));
   assert.notEqual(hashConfig({ a: [1,2] }), hashConfig({ a: [2,1] }));
 });
+
+test("R09B harness reads real Node environment and preserves disposable-stack guards", async () => {
+  const { verifyErtWorkflow } = await import("./r09b-ert-workflow.mjs");
+  const savedFlag = process.env.GEO_R09B_QA;
+  const savedUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const stop = new Error("Reached synthetic upload boundary");
+  let uploads = 0;
+  const inputs = {
+    a: { id: "fixture-user", sdk: { storage: { from: () => ({
+      upload: async () => { uploads++; throw stop; },
+    }) } } },
+    aProject: { id: "fixture-project" },
+  };
+  try {
+    delete process.env.GEO_R09B_QA;
+    process.env.NEXT_PUBLIC_SUPABASE_URL = "http://127.0.0.1:54321";
+    await assert.rejects(verifyErtWorkflow(inputs), { code: "ERR_ASSERTION", expected: "1" });
+    process.env.GEO_R09B_QA = "1";
+    process.env.NEXT_PUBLIC_SUPABASE_URL = "https://not-disposable.invalid";
+    await assert.rejects(verifyErtWorkflow(inputs), { code: "ERR_ASSERTION", expected: "http://127.0.0.1:54321" });
+    assert.equal(uploads, 0);
+
+    process.env.NEXT_PUBLIC_SUPABASE_URL = "http://127.0.0.1:54321";
+    await assert.rejects(verifyErtWorkflow(inputs), error => error === stop);
+    assert.equal(uploads, 1);
+  } finally {
+    if (savedFlag === undefined) delete process.env.GEO_R09B_QA;
+    else process.env.GEO_R09B_QA = savedFlag;
+    if (savedUrl === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+    else process.env.NEXT_PUBLIC_SUPABASE_URL = savedUrl;
+  }
+});
