@@ -23,13 +23,15 @@ export async function verifyErtWorkflow({ a, b, aProject, bProject, request, ok,
   const fixture = readFileSync(resolve(repo, "workers/python/tests/fixtures/syscal_sample.csv"));
   const bucket = "datasets-raw";
 
-  async function register(user, project, bytes) {
-    const path = user.id + "/" + project.id + "/r09b-" + randomUUID() + ".csv";
-    ok(await user.sdk.storage.from(bucket).upload(path, new Blob([bytes], {type:"text/csv"}), {
-      contentType:"text/csv", upsert:false,
+  async function register(user, project, bytes, format = "csv") {
+    const native = format === "ert-observation-package/v1";
+    const contentType = native ? "application/json" : "text/csv";
+    const path = user.id + "/" + project.id + "/r09b-" + randomUUID() + (native ? ".json" : ".csv");
+    ok(await user.sdk.storage.from(bucket).upload(path, new Blob([bytes], {type:contentType}), {
+      contentType, upsert:false,
     }), "R09B raw fixture upload");
     return request(user, "/api/datasets", 201, {
-      project_id:project.id, method:"ert", format:"csv", raw_uri:"supabase://" + bucket + "/" + path,
+      project_id:project.id, method:"ert", format, raw_uri:"supabase://" + bucket + "/" + path,
     });
   }
   async function details(user, runId) {
@@ -429,5 +431,104 @@ export async function verifyErtWorkflow({ a, b, aProject, bProject, request, ok,
   await request(a,"/api/storage/signed-download",404,{bucket:"datasets-norm",path:abandonedNormPath});
   assert.ok((await a.sdk.storage.from("datasets-norm").createSignedUrl(abandonedNormPath,60)).error);
   console.log("PASS R09B.2B expired-lease recovery, abandoned object isolation, real attempt-2 output hashes and exact publication replay");
+
+  // R09C.1B: a native, explicitly declared package traverses the same verified
+  // registration/queue/leased publication path, without the legacy parser.
+  const nativeFormat = "ert-observation-package/v1";
+  const nativeBytes = readFileSync(resolve(repo,
+    "apps/web/nextjs-app/public/examples/ert-observation-package-v1.json"));
+  const nativeDocument = JSON.parse(nativeBytes);
+  const native = await register(a, aProject, nativeBytes, nativeFormat);
+  assertUnnormalizedDataset(native);
+  assert.equal(native.input_revision.format,nativeFormat);
+  assert.equal(native.input_revision.raw_sha256,sha256(nativeBytes));
+  const nativeInputPath = native.input_revision.snapshot_uri.slice("supabase://datasets-input/".length);
+  assert.ok((await readSigned(a,"datasets-input",nativeInputPath)).equals(nativeBytes));
+  await request(b,"/api/storage/signed-download",400,{bucket:"datasets-input",path:nativeInputPath});
+  assert.ok((await a.sdk.from("dataset_input_revisions").update({format:"csv"})
+    .eq("dataset_id",native.id)).error);
+  await request(a,"/api/datasets",400,{project_id:aProject.id,method:"ert_ip",format:nativeFormat,raw_uri:native.raw_uri});
+  await request(a,"/api/datasets",400,{project_id:aProject.id,method:"ert",format:"ert-observation-package/v2",raw_uri:native.raw_uri});
+  await request(a,"/api/datasets",400,{project_id:aProject.id,method:"ert",format:nativeFormat,raw_uri:good.raw_uri});
+  const nativeRun = await request(a,"/api/runs",201,{...config(native,aProject),
+    config:{dataset_id:native.id,format:"csv"}});
+  assert.equal(nativeRun.run.input_revision_id,native.id);
+  assert.equal((await details(a,nativeRun.run.id)).dataset_revision,null);
+  // The worker must select the immutable format and pinned bytes, not job
+  // config, source filename heuristics, latest dataset or replaced raw upload.
+  const nativeMutablePath = native.raw_uri.slice("supabase://datasets-raw/".length);
+  ok(await a.sdk.storage.from("datasets-raw").upload(nativeMutablePath,new Blob(["{}"],{type:"application/json"}),
+    {contentType:"application/json",upsert:true}),"Replace native mutable upload");
+  await processQueuedRun(nativeRun.run.id);
+  const nativeDone = await details(a,nativeRun.run.id);
+  assert.equal(nativeDone.run.status,"succeeded");
+  assert.equal(nativeDone.jobs[0].status,"succeeded");
+  assert.equal(nativeDone.artifacts.length,1);
+  const nativeRevision = nativeDone.dataset_revision;
+  assert.equal(nativeRevision.input_revision_id,native.id);
+  assert.equal(nativeRevision.raw_dataset_sha256,sha256(nativeBytes));
+  const nativeNormPath = nativeRevision.normalized_uri.slice("supabase://datasets-norm/".length);
+  const nativeNormalized = await readSigned(a,"datasets-norm",nativeNormPath);
+  assert.equal(sha256(nativeNormalized),nativeRevision.normalized_dataset_sha256);
+  assert.deepEqual(JSON.parse(nativeNormalized),nativeDocument);
+  const nativeSummary = nativeDone.artifacts[0];
+  assert.equal(nativeSummary.type,"qc_summary");
+  assert.equal(nativeSummary.content_sha256,nativeRevision.qc_summary_sha256);
+  const nativeSummaryBytes = await readSigned(a,"artifacts",nativeSummary.path);
+  assert.equal(sha256(nativeSummaryBytes),nativeSummary.content_sha256);
+  const nativeQC = JSON.parse(nativeSummaryBytes);
+  assert.equal(nativeQC.scientific_readiness.status,"observation_contract_admitted");
+  assert.equal(nativeQC.scientific_readiness.observation_contract_qualified,true);
+  assert.equal(nativeQC.scientific_readiness.field_inversion_qualified,false);
+  assert.equal(nativeQC.scientific_readiness.acquisition_provenance_verified,false);
+  assert.equal(nativeQC.scientific_readiness.declared_data_origin,"synthetic");
+  assert.equal(nativeQC.scientific_readiness.declared_uncertainty_method,"synthetic_model");
+  assert.deepEqual(nativeSummary.metadata.scientific_readiness,nativeQC.scientific_readiness);
+  assert.equal(nativeQC.metrics.measurement_count,5);
+  assert.equal(nativeQC.metrics.unique_ordered_abmn_count,4);
+  assert.ok(Math.abs(nativeQC.metrics.resistivity_stats.min-100)<1e-9);
+  assert.ok(Math.abs(nativeQC.metrics.resistivity_stats.max-100)<1e-9);
+  assert.equal(nativeQC.provenance.normalized_sha256,nativeRevision.normalized_dataset_sha256);
+  assert.equal(nativeQC.provenance.input_revision_id,native.id);
+  await request(b,"/api/storage/signed-download",400,{bucket:"datasets-norm",path:nativeNormPath});
+  await request(b,"/api/storage/signed-download",400,{bucket:"artifacts",path:nativeSummary.path});
+  await request(b,"/api/runs/details?run_id="+nativeRun.run.id,404);
+
+  const nativeAgain = await request(a,"/api/runs",201,config(native,aProject));
+  await processQueuedRun(nativeAgain.run.id);
+  const subsequentNative = await details(a,nativeAgain.run.id);
+  assert.equal(subsequentNative.run.status,"succeeded");
+  assert.notEqual(subsequentNative.dataset_revision.normalized_uri,nativeRevision.normalized_uri);
+  assert.equal(subsequentNative.dataset_revision.normalized_dataset_sha256,nativeRevision.normalized_dataset_sha256);
+  assert.deepEqual((await details(a,nativeRun.run.id)).dataset_revision,nativeRevision);
+  assert.ok((await readSigned(a,"datasets-norm",nativeNormPath)).equals(nativeNormalized));
+  console.log("PASS R09C.1B native package admission, immutable signed values/uncertainty/provenance, tenant isolation and reproducible revisions");
+
+  // A valid byte registration is not successful scientific admission. No
+  // fallback, coercion, or synthetic replacement may repair an invalid package.
+  const invalidDoc = JSON.parse(nativeBytes);
+  delete invalidDoc.observation_document.observations[0].standard_deviation;
+  const invalidNative = await register(a,aProject,Buffer.from(JSON.stringify(invalidDoc)),nativeFormat);
+  const invalidNativeRun = await request(a,"/api/runs",201,config(invalidNative,aProject));
+  await processQueuedRun(invalidNativeRun.run.id);
+  const invalidNativeDone = await details(a,invalidNativeRun.run.id);
+  assert.equal(invalidNativeDone.run.status,"failed");
+  assert.equal(invalidNativeDone.jobs[0].status,"failed");
+  assert.match(invalidNativeDone.jobs[0].last_error,/ERT_OBSERVATION_PACKAGE_INVALID/);
+  assert.equal(invalidNativeDone.dataset_revision,null);
+  assert.equal(invalidNativeDone.artifacts.length,0);
+  assertUnnormalizedDataset((await request(a,"/api/datasets",200)).find(d=>d.id===invalidNative.id));
+
+  const invalidNativeFormat = await register(a,aProject,fixture,nativeFormat);
+  const invalidNativeFormatRun = await request(a,"/api/runs",201,config(invalidNativeFormat,aProject));
+  await processQueuedRun(invalidNativeFormatRun.run.id);
+  const invalidNativeFormatDone = await details(a,invalidNativeFormatRun.run.id);
+  assert.equal(invalidNativeFormatDone.run.status,"failed");
+  assert.equal(invalidNativeFormatDone.dataset_revision,null);
+  assert.equal(invalidNativeFormatDone.artifacts.length,0);
+  assert.match(invalidNativeFormatDone.jobs[0].last_error,/ERT_OBSERVATION_PACKAGE_INVALID/);
+  await request(a,"/api/runs",400,{...config(native,aProject),workflow_name:"ert_inversion"});
+  console.log("PASS R09C.1B invalid uncertainty and mislabeled legacy bytes fail closed; inversion remains disabled");
+
 
 }

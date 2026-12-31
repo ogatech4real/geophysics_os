@@ -1,0 +1,92 @@
+{
+  "schema_version": "ert-observation-package/v1",
+  "acquisition": {
+    "data_origin": "synthetic",
+    "source_reference": "Analytic homogeneous 100 ohm-m half-space; demonstration only",
+    "coordinate_reference": "Local survey line, x in metres from electrode 70; surface z=0",
+    "uncertainty": {
+      "method": "synthetic_model",
+      "reference": "Declared illustrative absolute standard deviations in ohms; not field uncertainty"
+    }
+  },
+  "observation_document": {
+    "schema_version": "ert-observations/v1",
+    "method": "ert",
+    "geometry": {
+      "dimension": "2.5d",
+      "axis_convention": "x_horizontal_z_elevation_positive_up",
+      "coordinate_unit": "m",
+      "electrodes": [
+        {
+          "id": 70,
+          "x_m": 0,
+          "z_m": 0
+        },
+        {
+          "id": 0,
+          "x_m": 5,
+          "z_m": 0
+        },
+        {
+          "id": 90,
+          "x_m": 10,
+          "z_m": 0
+        },
+        {
+          "id": 30,
+          "x_m": 15,
+          "z_m": 0
+        }
+      ]
+    },
+    "measurement_kind": "transfer_resistance",
+    "measurement_unit": "ohm",
+    "observations": [
+      {
+        "id": 20,
+        "a": 70,
+        "b": 30,
+        "m": 0,
+        "n": 90,
+        "value": 3.183098861837907,
+        "standard_deviation": 0.0123456789123
+      },
+      {
+        "id": 5,
+        "a": 30,
+        "b": 70,
+        "m": 0,
+        "n": 90,
+        "value": -3.183098861837907,
+        "standard_deviation": 0.02
+      },
+      {
+        "id": 12,
+        "a": 0,
+        "b": 90,
+        "m": 70,
+        "n": 30,
+        "value": 3.183098861837907,
+        "standard_deviation": 0.03
+      },
+      {
+        "id": 42,
+        "a": 70,
+        "b": 0,
+        "m": 90,
+        "n": 30,
+        "value": -1.061032953945969,
+        "standard_deviation": 0.04
+      },
+      {
+        "id": 99,
+        "a": 70,
+        "b": 30,
+        "m": 0,
+        "n": 90,
+        "value": 3.183098861837907,
+        "standard_deviation": 0.05
+      }
+    ]
+  }
+}

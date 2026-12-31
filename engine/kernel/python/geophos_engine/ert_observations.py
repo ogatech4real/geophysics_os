@@ -60,7 +60,7 @@ def _unique_object(pairs):
     result = {}
     for key, value in pairs:
         if key in result:
-            raise ValueError(f"duplicate JSON key: {key}")
+            raise ValueError("duplicate JSON key")
         result[key] = value
     return result
 
@@ -237,8 +237,8 @@ def validate_ert_observations(payload: dict) -> ERTObservations:
     return ERTObservations(kind, tuple(electrodes.values()), tuple(observations))
 
 
-def load_ert_observations(content: bytes) -> ERTObservations:
-    """Strict UTF-8 JSON admission; reject duplicate keys and non-finite literals."""
+def decode_ert_json(content: bytes):
+    """Shared strict, bounded JSON decoder for versioned ERT documents."""
     if not isinstance(content, bytes) or not 0 < len(content) <= MAX_PAYLOAD_BYTES:
         raise ValueError("ERT observation payload must be nonempty bytes within 20 MiB")
     try:
@@ -246,4 +246,9 @@ def load_ert_observations(content: bytes) -> ERTObservations:
                           parse_constant=_invalid_constant)
     except (UnicodeError, RecursionError) as exc:
         raise ValueError("invalid ERT observation JSON") from exc
-    return validate_ert_observations(data)
+    return data
+
+
+def load_ert_observations(content: bytes) -> ERTObservations:
+    """Strict UTF-8 JSON admission; reject duplicate keys and non-finite literals."""
+    return validate_ert_observations(decode_ert_json(content))

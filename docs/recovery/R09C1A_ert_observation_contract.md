@@ -124,3 +124,8 @@ New engine analytical tests check:
 The outline is provisional; pass each gate on its own evidence and retain
 inversion fail-closed until qualification. No hosted database migrations are
 needed for R09C.1A.
+
+R09C.1A was validated on `42bc653ac6b43dab47b15dd46ed0aed435910bb9`
+(GitHub Actions run 52999052113). See
+[R09C.1B immutable native admission](R09C1B_immutable_observation_admission.md)
+for the explicit envelope, acquisition declarations and integration gate.

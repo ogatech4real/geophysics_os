@@ -3,6 +3,7 @@ import { supabaseAdmin } from "@/lib/supabase/admin";
 import { NextResponse } from "next/server";
 import { supabaseServer } from "@/lib/supabase/server";
 import { validateStoragePath } from "@/lib/storage/validate-path";
+import { ERT_OBSERVATION_PACKAGE_FORMAT } from "@/lib/ert-observation-package";
 
 export async function GET() {
   const supabase = await supabaseServer();
@@ -53,6 +54,15 @@ export async function POST(req: Request) {
   const pathValidation = validateStoragePath(raw_uri.slice(rawPrefix.length), authData.user.id);
   if (!pathValidation.valid) {
     return NextResponse.json({ error: pathValidation.error }, { status: 400 });
+  }
+
+  // Explicit native packages use the existing verified-input snapshot path.
+  // Registration pins the requested format, but is not scientific admission.
+  if (format.startsWith("ert-observation")) {
+    if (format !== ERT_OBSERVATION_PACKAGE_FORMAT || method !== "ert" ||
+        !raw_uri.toLowerCase().endsWith(".json")) {
+      return NextResponse.json({ error: "Native observation admission requires DC ERT, a .json package and the supported package format" }, { status: 400 });
+    }
   }
 
   if (project_id !== null) {

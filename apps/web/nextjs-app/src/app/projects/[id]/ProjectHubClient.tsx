@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabaseBrowser } from "@/lib/supabase/browser";
 import { NeonCard } from "@/components/NeonCard";
+import { ERT_OBSERVATION_PACKAGE_FORMAT } from "@/lib/ert-observation-package";
 
 type Method = "ert" | "seismic" | "magnetics" | "gpr" | "gravity";
 
@@ -39,6 +40,13 @@ export function ProjectHubClient({ projectId }: { projectId: string }) {
       return;
     }
 
+    if (format === ERT_OBSERVATION_PACKAGE_FORMAT && !file.name.toLowerCase().endsWith(".json")) {
+      setErr("Select an ERT observation package JSON file.");
+      return;
+    }
+    const contentType = format === ERT_OBSERVATION_PACKAGE_FORMAT
+      ? "application/json" : file.type || "application/octet-stream";
+
     setBusy(true);
     try {
       // 1) Upload raw dataset to Storage (private bucket with RLS policy)
@@ -51,7 +59,7 @@ export function ProjectHubClient({ projectId }: { projectId: string }) {
 
       const up = await supabase.storage.from(bucket).upload(datasetPath, file, {
         upsert: false,
-        contentType: file.type || "application/octet-stream",
+        contentType,
       });
       if (up.error) throw new Error(up.error.message);
 
@@ -69,7 +77,7 @@ export function ProjectHubClient({ projectId }: { projectId: string }) {
           metadata: {
             filename: file.name,
             size_bytes: file.size,
-            content_type: file.type || "application/octet-stream",
+            content_type: contentType,
             bucket,
             path: datasetPath,
           },
@@ -137,8 +145,28 @@ export function ProjectHubClient({ projectId }: { projectId: string }) {
               className="mt-1 w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-white/90 placeholder:text-white/40 focus:border-white/20 focus:outline-none"
               value={format}
               onChange={(e) => setFormat(e.target.value)}
-              placeholder="auto-detect / syscal / segy / etc"
+              list="dataset-format-options"
+              placeholder="auto-detect / syscal / observation package"
             />
+            <datalist id="dataset-format-options">
+              <option value="auto-detect" />
+              <option value="csv" />
+              <option value="syscal" />
+              <option value={ERT_OBSERVATION_PACKAGE_FORMAT} />
+            </datalist>
+            <button type="button" className="mt-2 text-xs text-cyan-300 underline"
+              onClick={() => setFormat(ERT_OBSERVATION_PACKAGE_FORMAT)}>
+              Use explicit ERT observation package (JSON)
+            </button>
+            {format === ERT_OBSERVATION_PACKAGE_FORMAT && (
+              <p className="mt-2 text-xs leading-relaxed">
+                Requires explicit coordinates, ABMN, units, uncertainty and acquisition references.
+                Admission checks the package only; field inversion remains disabled.
+                {" "}<a className="text-cyan-300 underline" href="/examples/ert-observation-package-v1.json" download>
+                  Download synthetic example
+                </a>.
+              </p>
+            )}
           </div>
 
           <div>

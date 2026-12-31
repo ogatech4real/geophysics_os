@@ -7,6 +7,7 @@ import { StatusBadge } from "@/components/StatusBadge";
 import { GridField } from "@/components/GridField";
 import { motion } from "framer-motion";
 import { use, useEffect, useState } from "react";
+import { ERT_OBSERVATION_PACKAGE_FORMAT } from "@/lib/ert-observation-package";
 
 export default function RunDetailsPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -36,7 +37,27 @@ export default function RunDetailsPage({ params }: { params: Promise<{ id: strin
     );
   }
 
-  const { run, jobs, artifacts } = data;
+  const { run, jobs, artifacts, input_revision, dataset_revision } = data;
+  // Derive the label from the immutable per-run publication, not the mutable
+  // dataset, user config, or a queued registration.
+  const qcSummary = (artifacts ?? []).find((a: any) =>
+    a.type === "qc_summary" && a.content_sha256 === dataset_revision?.qc_summary_sha256);
+  const scientific = qcSummary?.metadata?.scientific_readiness;
+  const observationsAdmitted = run.status === "succeeded" &&
+    input_revision?.format === ERT_OBSERVATION_PACKAGE_FORMAT &&
+    input_revision?.dataset_id === run.input_revision_id &&
+    dataset_revision?.input_revision_id === run.input_revision_id &&
+    dataset_revision?.raw_dataset_sha256 === input_revision?.raw_sha256 &&
+    qcSummary?.metadata?.input_revision_id === run.input_revision_id &&
+    qcSummary?.metadata?.raw_sha256 === input_revision?.raw_sha256 &&
+    qcSummary?.metadata?.normalized_sha256 === dataset_revision?.normalized_dataset_sha256 &&
+    scientific?.status === "observation_contract_admitted" &&
+    scientific?.package_schema === ERT_OBSERVATION_PACKAGE_FORMAT &&
+    scientific?.required_observation_schema === "ert-observations/v1" &&
+    scientific?.acquisition_provenance_verified === false &&
+    ["synthetic", "measured"].includes(scientific?.declared_data_origin) &&
+    scientific?.observation_contract_qualified === true &&
+    scientific?.field_inversion_qualified === false;
 
   return (
     <div className="min-h-screen bg-mesh vignette relative overflow-hidden">
@@ -134,6 +155,27 @@ export default function RunDetailsPage({ params }: { params: Promise<{ id: strin
             </ScientificCard>
           </motion.div>
         </div>
+
+        {run.workflow_name === "ert_qc" && (
+          <div className="mb-6">
+            <ScientificCard title="Scientific readiness">
+              <p className="text-sm text-white/90 font-medium">
+                {observationsAdmitted
+                  ? "Observation contract admitted"
+                  : run.status === "succeeded" ? "QC only — observation contract not qualified"
+                    : run.status === "failed" ? "No scientific admission published"
+                      : "Awaiting observation/QC processing"}
+              </p>
+              {observationsAdmitted && (
+                <p className="mt-2 text-xs text-white/70">
+                  Declared origin: {scientific.declared_data_origin === "synthetic" ? "Synthetic" : "Measured"}.
+                  Acquisition declarations and uncertainty adequacy are not independently verified.
+                </p>
+              )}
+              <p className="mt-2 text-xs text-white/70">Field inversion is disabled.</p>
+            </ScientificCard>
+          </div>
+        )}
 
         <div className="mb-6">
           <RunActionsClient runId={run.id} artifacts={artifacts ?? []} />

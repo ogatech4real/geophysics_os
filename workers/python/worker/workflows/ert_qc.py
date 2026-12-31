@@ -16,6 +16,7 @@ from ..utils.security import validate_storage_operation
 from uuid import UUID
 from ..qc import get_qc_adapter, serialize_qc_result
 from .base import create_workflow_result, create_artifact_spec
+from .ert_observation_qc import admit_ert_observation_package, PACKAGE_SCHEMA_VERSION
 
 WORKER_ID = os.environ.get("WORKER_ID", f"worker-{uuid.uuid4()}")
 
@@ -93,6 +94,7 @@ def handle_ert_qc(
     filename = dataset_row.get("source_filename")
     if (dataset_row.get("dataset_id") != dataset_id
             or dataset_row.get("registration_version") != "ert-input/v1"
+            or not isinstance(dataset_row.get("format"), str)
             or not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest)
             or type(size) is not int or not 1 <= size <= 20 * 1024 * 1024
             or not isinstance(filename, str) or not filename or "/" in filename or "\\" in filename
@@ -103,6 +105,13 @@ def handle_ert_qc(
         return failed("Input snapshot URI is outside the run owner scope")
     raw_bucket, raw_path = parse_storage_uri(expected_uri)
     validate_storage_operation(raw_bucket, raw_path, user_id)
+
+    # Only the immutable registration format selects this path. Neither a job
+    # payload nor mutable dataset metadata may request scientific admission.
+    if dataset_row["format"] == PACKAGE_SCHEMA_VERSION:
+        return admit_ert_observation_package(run_row, context, dataset_row, expected_uri)
+    if dataset_row["format"].startswith("ert-observation"):
+        return failed("Unsupported native ERT observation package format")
 
     ingestion_input = IngestionInput(
         dataset_id=dataset_id, raw_uri=expected_uri,
