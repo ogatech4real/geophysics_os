@@ -230,7 +230,8 @@ begin
   end if;
 
   if not exists (select 1 from public.jobs
-     where id=locked.id and status='running' and locked_by='r07d2-qa-worker') then
+     where id=locked.id and status='running' and locked_by='r07d2-qa-worker'
+        and lease_expires_at > clock_timestamp()) then
     raise exception 'FAIL: job state not updated by worker lock';
   end if;
 
@@ -269,11 +270,37 @@ insert into storage.objects (bucket_id,name) values
   ('artifacts','10000000-0000-4000-8000-000000000001/qa.json'),
   ('datasets-norm','10000000-0000-4000-8000-000000000001/qa-normalized.json');
 
-update public.jobs set status='succeeded'
-where id='60000000-0000-4000-8000-000000000001';
-
+-- This legacy fixture intentionally checks direct trusted-role writes and
+-- legacy Storage paths. Production leased publication is exercised separately
+-- in R09B.2B. Preserve the lease constraint rather than disabling it.
 do $test$
+declare
+  rejected_constraint text;
 begin
+  begin
+    update public.jobs set status='succeeded'
+    where id='60000000-0000-4000-8000-000000000001';
+    raise exception 'FAIL: terminal workflow job retained its active lease';
+  exception when check_violation then
+    get stacked diagnostics rejected_constraint = constraint_name;
+    if rejected_constraint is distinct from 'workflow_lease_state' then raise; end if;
+  end;
+
+  update public.jobs
+    set status='succeeded', locked_at=null, locked_by=null,
+        lease_expires_at=null, next_run_at=null
+    where id='60000000-0000-4000-8000-000000000001';
+  update public.runs
+    set status='succeeded', finished_at=clock_timestamp()
+    where id='50000000-0000-4000-8000-000000000001';
+
+  if not exists (select 1 from public.jobs j join public.runs r on r.id=j.run_id
+    where j.id='60000000-0000-4000-8000-000000000001'
+      and j.status='succeeded' and r.status='succeeded'
+      and j.lease_expires_at is null and j.locked_at is null and j.locked_by is null
+      and j.next_run_at is null and r.finished_at is not null) then
+    raise exception 'FAIL: trusted fixture left inconsistent terminal state';
+  end if;
   if not exists (select 1 from public.artifacts
      where id='80000000-0000-4000-8000-000000000001'
        and created_by='10000000-0000-4000-8000-000000000001'
