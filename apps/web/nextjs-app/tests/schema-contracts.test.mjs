@@ -121,3 +121,16 @@ test("R09B harness reads real Node environment and preserves disposable-stack gu
     else process.env.NEXT_PUBLIC_SUPABASE_URL = savedUrl;
   }
 });
+
+test("R09B unnormalized dataset contract accepts the database defaults and rejects false outputs", async () => {
+  const { assertUnnormalizedDataset } = await import("./r09b-ert-workflow.mjs");
+  const fresh = { normalized_uri: "", normalized_dataset_sha256: null };
+  assert.doesNotThrow(() => assertUnnormalizedDataset(fresh));
+  for (const invalid of [
+    undefined,
+    {},
+    { ...fresh, normalized_uri: null },
+    { ...fresh, normalized_uri: "supabase://datasets-norm/fixture/normalized.json" },
+    { ...fresh, normalized_dataset_sha256: "a".repeat(64) },
+  ]) assert.throws(() => assertUnnormalizedDataset(invalid), { code: "ERR_ASSERTION" });
+});

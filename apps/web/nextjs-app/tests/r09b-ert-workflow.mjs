@@ -7,6 +7,15 @@ import { resolve } from "node:path";
 
 const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
 
+// Migration 0005 defines normalized_uri as NOT NULL DEFAULT ''; migration
+// 0009's CREATE TABLE IF NOT EXISTS does not alter that existing column.
+// Migration 0010 adds a nullable normalized hash.
+export function assertUnnormalizedDataset(dataset) {
+  assert.ok(dataset, "Dataset row is missing");
+  assert.equal(dataset.normalized_uri, "", "Unexpected normalized URI");
+  assert.equal(dataset.normalized_dataset_sha256, null, "Unexpected normalized hash");
+}
+
 export async function verifyErtWorkflow({ a, b, aProject, bProject, request, ok }) {
   assert.equal(process.env.GEO_R09B_QA, "1");
   assert.equal(process.env.NEXT_PUBLIC_SUPABASE_URL, "http://127.0.0.1:54321");
@@ -50,6 +59,7 @@ export async function verifyErtWorkflow({ a, b, aProject, bProject, request, ok 
   const good = await register(a, aProject, fixture);
   const bad = await register(a, aProject, Buffer.from("not,an,ert,file\ninvalid,data\n"));
   const bDataset = await register(b, bProject, fixture);
+  assertUnnormalizedDataset(bad);
   const before = (await request(a, "/api/runs", 200)).length;
   await request(a, "/api/runs", 400, {project_id:aProject.id, workflow_name:"ert_qc", config:{}});
   await request(a, "/api/runs", 400, {...config(good,aProject), dataset_id:bad.id});
@@ -133,10 +143,10 @@ export async function verifyErtWorkflow({ a, b, aProject, bProject, request, ok 
   const failure = await details(a,failed.run.id);
   assert.equal(failure.run.status,"failed");
   assert.equal(failure.jobs[0].status,"failed");
-  assert.ok(failure.jobs[0].last_error);
-  assert.equal(failure.artifacts.filter(x=>x.type==="qc_summary").length,0);
+  assert.match(failure.jobs[0].last_error,/Parsing failed:/);
+  assert.equal(failure.artifacts.length,0);
   const badAfter=(await request(a,"/api/datasets",200)).find(d=>d.id===bad.id);
-  assert.equal(badAfter.normalized_uri,null);
+  assertUnnormalizedDataset(badAfter);
   console.log("PASS R09B malformed file fails explicitly without false QC success");
 
   // A legacy direct PostgREST client can still create a dataset row. Prove the
@@ -153,6 +163,8 @@ export async function verifyErtWorkflow({ a, b, aProject, bProject, request, ok 
   assert.equal(denied.jobs[0].status,"failed");
   assert.match(denied.jobs[0].last_error,/outside the run owner scope/);
   assert.equal(denied.artifacts.length,0);
+  const forgedAfter=(await request(a,"/api/datasets",200)).find(d=>d.id===forged.id);
+  assertUnnormalizedDataset(forgedAfter);
   console.log("PASS R09B privileged worker rejects forged cross-tenant Storage reference");
 
   console.log("R09B.1 live integration groups passed: 6");
