@@ -4,7 +4,7 @@ import { ArtifactPreview } from "@/components/artifacts/ArtifactPreview";
 import { supabaseServer } from "@/lib/supabase/server";
 
 async function fetchArtifact(id: string) {
-  const supabase = supabaseServer();
+  const supabase = await supabaseServer();
   
   const { data: authData, error: authErr } = await supabase.auth.getUser();
   if (authErr || !authData.user) return null;
@@ -19,8 +19,9 @@ async function fetchArtifact(id: string) {
   return data;
 }
 
-export default async function ArtifactPage({ params }: { params: { id: string } }) {
-  const a = await fetchArtifact(params.id);
+export default async function ArtifactPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const a = await fetchArtifact(id);
 
   if (!a) {
     return (

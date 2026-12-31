@@ -6,18 +6,19 @@ import { ScientificCard } from "@/components/ScientificCard";
 import { StatusBadge } from "@/components/StatusBadge";
 import { GridField } from "@/components/GridField";
 import { motion } from "framer-motion";
-import { useEffect, useState } from "react";
+import { use, useEffect, useState } from "react";
 
-export default function RunDetailsPage({ params }: { params: { id: string } }) {
+export default function RunDetailsPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = use(params);
   const [data, setData] = useState<any>(null);
 
   useEffect(() => {
     // Use relative URL to avoid CSP violations
-    fetch(`/api/runs/details?run_id=${params.id}`, { cache: "no-store" })
+    fetch(`/api/runs/details?run_id=${id}`, { cache: "no-store" })
       .then((res) => res.json())
       .then((data) => setData(data))
       .catch(() => setData(null));
-  }, [params.id]);
+  }, [id]);
 
   if (!data?.run) {
     return (

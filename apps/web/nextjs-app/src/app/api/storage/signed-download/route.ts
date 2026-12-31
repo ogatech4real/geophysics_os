@@ -10,7 +10,7 @@ import { validateStoragePath, validateArtifactPath, validateDatasetPath } from "
  * - TTL limits (120 seconds for downloads)
  */
 export async function POST(req: Request) {
-  const supabase = supabaseServer();
+  const supabase = await supabaseServer();
 
   const { data: authData, error: authErr } = await supabase.auth.getUser();
   if (authErr || !authData.user) {

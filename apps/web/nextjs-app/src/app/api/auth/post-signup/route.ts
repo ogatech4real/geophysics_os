@@ -11,7 +11,7 @@ import { requireAuth } from "@/lib/auth/require-auth";
 import { logSecurityEvent } from "@/lib/audit/log-event";
 
 export async function POST(req: Request) {
-  const supabase = supabaseServer();
+  const supabase = await supabaseServer();
   const admin = supabaseAdmin();
 
   try {

@@ -3,11 +3,11 @@ import { createServerClient } from "@supabase/ssr";
 import { rateLimiters } from "@/lib/rate-limit/rate-limit";
 
 /**
- * Middleware: Auth checks + IP-based rate limiting
- * Note: Per-email rate limiting must be done in route handlers (Edge cannot parse body safely)
- * Note: Do NOT write to DB from middleware (Edge runtime constraints)
+ * Proxy: Auth checks + IP-based rate limiting
+ * Note: Per-email rate limiting must be done in route handlers
+ * Note: Do NOT write to DB from proxy
  */
-export async function middleware(req: NextRequest) {
+export async function proxy(req: NextRequest) {
   const res = NextResponse.next();
 
   const supabase = createServerClient(
@@ -35,7 +35,7 @@ export async function middleware(req: NextRequest) {
 
   // Stable IP extraction (Vercel-compatible)
   const forwardedFor = req.headers.get("x-forwarded-for");
-  const ip = forwardedFor ? forwardedFor.split(",")[0].trim() : (req.ip ?? "unknown");
+  const ip = forwardedFor ? forwardedFor.split(",")[0].trim() : "unknown";
 
   // Auth check for protected routes
   if (!user && (path.startsWith("/projects") || path.startsWith("/runs") || path.startsWith("/datasets"))) {
@@ -51,7 +51,7 @@ export async function middleware(req: NextRequest) {
     const { success, limit, remaining, reset } = await limiter.limit(`auth:${ip}`);
 
     if (!success) {
-      // Do NOT write to DB from middleware (Edge runtime constraints)
+      // Do NOT write to DB from proxy
       // Logging will happen in route handlers
       return NextResponse.json(
         { error: "Rate limit exceeded" },
@@ -77,7 +77,7 @@ export async function middleware(req: NextRequest) {
     if (path.startsWith("/api/ai/")) {
       const { success, limit, remaining, reset } = await rateLimiters.aiUser.limit(`ai:${user.id}`);
       if (!success) {
-        // Do NOT write to DB from middleware (Edge runtime constraints)
+        // Do NOT write to DB from proxy
         return NextResponse.json(
           { error: "Rate limit exceeded" },
           {

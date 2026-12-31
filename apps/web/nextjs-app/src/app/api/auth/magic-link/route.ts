@@ -17,7 +17,7 @@ function normalizeEmail(email: string): string {
 }
 
 export async function POST(req: Request) {
-  const supabase = supabaseServer();
+  const supabase = await supabaseServer();
 
   try {
     const body = await req.json();

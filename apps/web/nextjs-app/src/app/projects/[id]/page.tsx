@@ -4,7 +4,7 @@ import { ProjectHubClient } from "./ProjectHubClient";
 import { supabaseServer } from "@/lib/supabase/server";
 
 async function fetchProject(projectId: string) {
-  const supabase = supabaseServer();
+  const supabase = await supabaseServer();
   
   const { data: authData, error: authErr } = await supabase.auth.getUser();
   if (authErr || !authData.user) return null;
@@ -22,9 +22,10 @@ async function fetchProject(projectId: string) {
 export default async function ProjectPage({
   params,
 }: {
-  params: { id: string };
+  params: Promise<{ id: string }>;
 }) {
-  const p = await fetchProject(params.id);
+  const { id } = await params;
+  const p = await fetchProject(id);
   if (!p) {
     return (
       <div className="min-h-screen bg-mesh vignette">
@@ -64,7 +65,7 @@ export default async function ProjectPage({
         </div>
 
         <div className="mt-6">
-          <ProjectHubClient projectId={params.id} />
+          <ProjectHubClient projectId={id} />
         </div>
       </main>
     </div>

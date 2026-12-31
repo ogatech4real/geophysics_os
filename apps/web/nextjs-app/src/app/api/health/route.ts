@@ -3,7 +3,7 @@ import { supabaseServer } from "@/lib/supabase/server";
 
 export async function GET() {
   try {
-    const supabase = supabaseServer();
+    const supabase = await supabaseServer();
     
     // Check database connectivity
     const { error: dbError } = await supabase.from("projects").select("id").limit(1);

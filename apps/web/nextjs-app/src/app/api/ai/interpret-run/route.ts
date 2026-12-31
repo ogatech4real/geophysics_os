@@ -6,7 +6,7 @@ import { requireTrustTier } from "@/lib/auth/require-auth";
 import { checkUsageLimit, incrementUsage } from "@/lib/usage/check-limits";
 
 export async function POST(req: Request) {
-  const supabase = supabaseServer();
+  const supabase = await supabaseServer();
 
   try {
     // Use trust tier gate (account age + usage limits), not email verification

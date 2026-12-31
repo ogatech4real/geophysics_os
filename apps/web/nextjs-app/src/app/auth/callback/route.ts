@@ -16,7 +16,7 @@ export async function GET(request: Request) {
     return NextResponse.redirect(new URL("/login", url.origin));
   }
 
-  const supabase = supabaseServer();
+  const supabase = await supabaseServer();
 
   const { data: sessionData, error: exchangeError } = await supabase.auth.exchangeCodeForSession(code);
   if (exchangeError) {

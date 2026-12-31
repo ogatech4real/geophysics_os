@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { CreateRunForm } from "@/components/CreateRunForm";
 import { ScientificCard } from "@/components/ScientificCard";
@@ -53,7 +54,6 @@ export function RunsClient({
       refreshRuns();
     }, 8000);
     return () => clearInterval(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return (
@@ -84,9 +84,9 @@ export function RunsClient({
             {projectFilter ? (
               <div className="mt-4 rounded-xl border border-white/10 bg-white/5 p-3 text-xs text-white/70">
                 Filter active: <span className="font-mono">{projectFilter}</span>{" "}
-                <a className="ml-2 underline hover:text-white" href="/runs">
+                <Link className="ml-2 underline hover:text-white" href="/runs">
                   Clear filter
-                </a>
+                </Link>
               </div>
             ) : null}
           </div>
@@ -122,12 +122,12 @@ export function RunsClient({
                       Project: {r.project_id.slice(0, 8)}...
                     </span>
                   )}
-                  <a
+                  <Link
                     className="text-xs text-cyan-400/90 hover:text-cyan-300 underline"
                     href={`/runs/${r.id}`}
                   >
                     View details →
-                  </a>
+                  </Link>
                 </div>
               </div>
             </ScientificCard>

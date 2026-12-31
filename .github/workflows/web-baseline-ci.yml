@@ -51,7 +51,7 @@ jobs:
           npm --version
           test -f package-lock.json
           git ls-files --error-unmatch package-lock.json >/dev/null
-          test -f .eslintrc.json
+          test -f eslint.config.mjs
           if [[ -n "$(git ls-files -- .env .env.local .env.production .env.production.local)" ]]; then
             echo "::error::Unexpected committed environment file; remove it from the build input."
             exit 1
@@ -64,7 +64,7 @@ jobs:
 
       - name: TypeScript validation
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: npm exec -- tsc --noEmit
+        run: npm run typecheck
 
       - name: ESLint validation
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
@@ -74,7 +74,7 @@ jobs:
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run build
 
-      # R08A is diagnostic. A vulnerability report must be reviewed before
+      # R08B.1 remains diagnostic until Supabase and Zod upgrades. A vulnerability report must be reviewed before
       # release; green compilation alone is explicitly not release approval.
       - name: Production dependency advisory report (diagnostic)
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}

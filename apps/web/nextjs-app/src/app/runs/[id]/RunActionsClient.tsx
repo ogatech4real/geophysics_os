@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { NeonCard } from "@/components/NeonCard";
 
 type Artifact = {
@@ -16,6 +17,7 @@ export function RunActionsClient({
   runId: string;
   artifacts: Artifact[];
 }) {
+  const router = useRouter();
   const [busyAI, setBusyAI] = useState(false);
   const [busyZip, setBusyZip] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -41,7 +43,7 @@ export function RunActionsClient({
 
       const id = data?.interpretation_artifact?.id;
       setMsg("Interpretation generated.");
-      if (id) window.location.href = `/artifacts/${id}`;
+      if (id) router.push(`/artifacts/${encodeURIComponent(id)}`);
       else window.location.reload();
     } catch (e: any) {
       setErr(e?.message ?? "Failed");

@@ -13,7 +13,7 @@ import { getFileCountForRun, getDailyFileCount, FILE_COUNT_LIMITS } from "@/lib/
  * - TTL limits (60 seconds for uploads)
  */
 export async function POST(req: Request) {
-  const supabase = supabaseServer();
+  const supabase = await supabaseServer();
 
   const { data: authData, error: authErr } = await supabase.auth.getUser();
   if (authErr || !authData.user) {
