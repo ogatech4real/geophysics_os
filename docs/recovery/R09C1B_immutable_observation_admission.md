@@ -137,3 +137,7 @@ qualification gate. R09C.4 tests measured-data claims and operational
 publication. Do not treat the synthetic demonstration package as measured
 field-data evidence, and do not push to hosted Supabase or deploy from
 this scientific development branch merely because contract CI is green.
+
+R09C.1B was accepted at `363dd00` (CI run `53003467272`). See
+[R09C.2A isolated forward adapter](R09C2A_ert_forward_adapter.md) for the
+next synthetic numerical qualification gate; inversion remains blocked.

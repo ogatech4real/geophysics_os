@@ -55,7 +55,7 @@ jobs:
           retention-days: 14
 
   simpeg-forward-spike:
-    name: Isolated SimPEG forward feasibility (Python 3.12; not inversion qualification)
+    name: Isolated SimPEG forward feasibility and adapter qualification (Python 3.12)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
@@ -85,6 +85,10 @@ jobs:
         run: |
           python -m benchmarks.r09c0_simpeg_forward_spike > simpeg-forward-spike.json
           cat simpeg-forward-spike.json
+      - name: Qualify signed ERT forward adapter against independent analytic and numerical gates
+        run: |
+          python -m benchmarks.r09c2a_forward_qualification > simpeg-forward-qualification.json || { cat simpeg-forward-qualification.json; exit 1; }
+          cat simpeg-forward-qualification.json
       - name: Retain candidate evidence and exact dependency resolution
         if: always()
         uses: actions/upload-artifact@v4
@@ -92,6 +96,7 @@ jobs:
           name: r09c0-simpeg-forward-spike
           path: |
             engine/kernel/python/simpeg-forward-spike.json
+            engine/kernel/python/simpeg-forward-qualification.json
             engine/kernel/python/simpeg-resolved-dependencies.txt
           if-no-files-found: ignore
           retention-days: 14
