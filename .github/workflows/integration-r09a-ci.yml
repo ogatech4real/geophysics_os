@@ -55,7 +55,7 @@ jobs:
           retention-days: 14
 
   simpeg-forward-spike:
-    name: Isolated SimPEG forward and sensitivity qualification (Python 3.12)
+    name: Isolated SimPEG forward, sensitivity and synthetic inversion (Python 3.12)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
@@ -103,6 +103,24 @@ jobs:
               "elapsed_seconds")}, indent=2))
           PY
           exit "$status"
+      - name: Qualify bounded regularized ERT inversion on disjoint synthetic holdout
+        run: |
+          status=0
+          python -m benchmarks.r09c3a_inversion_qualification > simpeg-inversion-qualification.json || status=$?
+          python - <<'PY'
+          import json
+          with open("simpeg-inversion-qualification.json") as stream:
+              report = json.load(stream)
+          print(json.dumps({key: report[key] for key in (
+              "audit_revision", "training_observations", "heldout_observations",
+              "metrics", "limits", "checks", "synthetic_inversion_gate_passed",
+              "field_inversion_qualified", "elapsed_seconds")}, indent=2))
+          print(json.dumps({key: report["inversion"][key] for key in (
+              "termination", "optimizer_message", "accepted_iterations",
+              "objective_evaluations", "initial_total_objective",
+              "final_total_objective")}, indent=2))
+          PY
+          exit "$status"
       - name: Retain candidate evidence and exact dependency resolution
         if: always()
         uses: actions/upload-artifact@v4
@@ -112,6 +130,7 @@ jobs:
             engine/kernel/python/simpeg-forward-spike.json
             engine/kernel/python/simpeg-forward-qualification.json
             engine/kernel/python/simpeg-sensitivity-qualification.json
+            engine/kernel/python/simpeg-inversion-qualification.json
             engine/kernel/python/simpeg-resolved-dependencies.txt
           if-no-files-found: ignore
           retention-days: 14

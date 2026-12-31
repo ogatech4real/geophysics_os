@@ -132,3 +132,7 @@ and evidence for nonuniqueness and mesh/model recovery limitations. Avoid
 inverse crime by generating a separate validation dataset on a distinct
 mesh. The field/production inversion workflow remains blocked until later
 qualification and tenant-safe publication gates.
+
+R09C.2B was accepted at `025e4da` (CI run `53014842538`).
+See [R09C.3A bounded synthetic inverse-problem qualification](R09C3A_ert_inversion_qualification.md)
+for the next offline candidate gate. Field inversion remains disabled.
