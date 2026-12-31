@@ -1,0 +1,10 @@
+# Optional scientific exploration; DO NOT install into the worker or engine QA env.
+# Use a separate Python 3.11/3.12 environment, not the existing Python 3.10 venv.
+simpeg==0.25.2
+discretize==0.13.0
+pymatsolver==0.5.1
+geoana==0.9.0
+libdlf==0.3.0
+numpy==2.0.1
+scipy==1.14.0
+pydantic==2.8.2
