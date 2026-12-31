@@ -229,7 +229,7 @@ try {
   console.log("R09A live integration groups passed:", passed);
   if (process.env.GEO_R09B_QA === "1") {
     const { verifyErtWorkflow } = await import("./r09b-ert-workflow.mjs");
-    await verifyErtWorkflow({ a, b, aProject, bProject, request, ok });
+    await verifyErtWorkflow({ a, b, aProject, bProject, request, ok, admin });
   }
 } finally {
   if (server.exitCode === null && server.signalCode === null) server.kill();

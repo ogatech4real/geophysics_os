@@ -37,7 +37,7 @@ from .workflows import get_workflow_handler, get_required_artifacts
 from .utils.security import validate_storage_operation, validate_bucket, normalize_path
 from .utils import sha256_bytes
 from .errors import classify_error, create_error_report, PermanentError, TransientError
-from .retry import should_retry, compute_backoff_delay, compute_next_run_at
+from .retry import compute_next_run_at, retry_with_backoff
 from .logging import get_logger
 from .health import start_health_server
 
@@ -594,9 +594,9 @@ def execute_workflow(
                 workflow_name=workflow_name,
                 duration_ms=duration_ms,
             )
-            raise RuntimeError(f"Workflow execution failed: {e}") from e
+            raise
             
-    except PermanentError:
+    except (PermanentError, TransientError):
         raise
     except Exception as e:
         # Classify unknown errors
@@ -611,98 +611,105 @@ def execute_workflow(
 # Main Worker Loop (with retry/backoff)
 # ============================================================================
 
+MAX_WORKFLOW_ATTEMPTS = 3  # Must match migration 0023.
+
+
+def finish_workflow_job(job_id: str, attempt: int, status: str,
+                        last_error: Optional[str] = None,
+                        next_run_at: Optional[str] = None) -> None:
+    """Atomically transition the claimed job and its run via the service RPC.
+
+    Replaying the same transition after a lost HTTP response is safe. Reject
+    stale claims rather than issuing compensating, unguarded state patches.
+    """
+    body = {
+        "p_job_id": job_id, "p_worker_id": WORKER_ID, "p_attempt": attempt,
+        "p_status": status, "p_last_error": last_error, "p_next_run_at": next_run_at,
+        "p_worker_version": WORKER_VERSION, "p_engine_version": ENGINE_VERSION,
+    }
+
+    def send():
+        try:
+            response = requests.post(
+                f"{RPC}/finish_workflow_job", headers=HEADERS, json=body, timeout=30,
+            )
+            response.raise_for_status()
+            if response.json() is not True:
+                raise PermanentError("Workflow claim is no longer current")
+        except requests.RequestException as error:
+            transient, _ = classify_error(error)
+            if transient:
+                raise TransientError("Workflow transition request failed") from error
+            raise PermanentError("Workflow transition rejected") from error
+
+    retry_with_backoff(send, max_attempts=3, base_delay=1.0)
+
+
 def process_job(job: Dict[str, Any], attempt: int) -> None:
-    """Process a single job with retry logic.
-    
-    Args:
-        job: Job dictionary
-        attempt: Current attempt number
+    """Process a job obtained from lock_next_job; finalize it atomically.
+
+    The claim RPC has already transitioned the run to running. Automatic
+    retries are limited to failures before artifact persistence begins. This
+    prevents unsafe replays of partially published outputs until the artifact
+    idempotency and lease-fencing gate is completed.
     """
     job_id = job["id"]
     run_id = job["run_id"]
     payload = job.get("payload") or {}
-    max_attempts = job.get("max_attempts", 3)
-    
-    logger.info(
-        "job_processing_started",
-        job_id=job_id,
-        run_id=run_id,
-        attempts=attempt,
-        max_attempts=max_attempts,
-    )
-    
+    if attempt != job.get("attempts", attempt) or not 1 <= attempt <= MAX_WORKFLOW_ATTEMPTS:
+        raise PermanentError("Invalid workflow claim attempt")
+    logger.info("job_processing_started", job_id=job_id, run_id=run_id,
+                attempts=attempt, max_attempts=MAX_WORKFLOW_ATTEMPTS)
     start_time = time.time()
-    
+    run_row = None
+    workflow_name = "unknown"
+    artifact_ids = []
+    persistence_started = False
+    status = "failed"
+    last_error = None
+    next_run_at = None
+    raised = None
+
     try:
-        # Mark run as running and set worker version
-        patch("runs", {"id": run_id}, {
-            "status": "running",
-            "started_at": now_iso(),
-            "worker_version": WORKER_VERSION,
-            "engine_version": ENGINE_VERSION,
-        })
-        
-        # Fetch run row with ALL required fields (single query)
         run_row = select_one(
-            "runs",
-            {"id": run_id},
+            "runs", {"id": run_id},
             columns="id,workspace_id,created_by,workflow_name,workflow_version,config,config_hash,project_id,created_at,dataset_id",
         )
-        
         if not run_row:
             raise PermanentError(f"Run {run_id} not found")
-        
-        if not run_row.get("created_by"):
-            raise PermanentError("Run missing created_by; cannot scope storage path safely")
-        
-        if not run_row.get("workspace_id"):
-            raise PermanentError("Run missing workspace_id; cannot scope data safely")
-        
-        user_id = run_row["created_by"]
-        workspace_id = run_row["workspace_id"]
+        if not run_row.get("created_by") or not run_row.get("workspace_id"):
+            raise PermanentError("Run missing tenant ownership")
+        user_id, workspace_id = run_row["created_by"], run_row["workspace_id"]
         workflow_name = run_row["workflow_name"]
-        
-        # Execute workflow
         result = execute_workflow(payload, run_row)
-        
-        # Get required artifacts BEFORE persisting (for validation)
-        required_artifacts = get_required_artifacts(workflow_name)
-        
-        # Persist artifacts (batch where possible)
-        artifact_result = create_artifacts_batch(
-            result["artifacts"],
-            workspace_id,
-            user_id,
-            run_id,
-        )
-        artifact_ids = artifact_result["artifact_ids"]
-        failed_artifact_types = artifact_result["failed_types"]
-        
-        # Verify required artifacts were created successfully
-        if result["status"] == "succeeded" and required_artifacts:
-            # Check both in-memory artifacts (from workflow) and database (after persistence)
-            created_types = {a["type"] for a in result["artifacts"]}
-            missing_in_memory = [art_type for art_type in required_artifacts if art_type not in created_types]
-            
-            if missing_in_memory:
-                # Required artifacts not created by workflow
+
+        # Negative results must not publish artifacts.
+        if result["status"] == "succeeded":
+            required = get_required_artifacts(workflow_name)
+            missing = set(required) - {spec["type"] for spec in result["artifacts"]}
+            if missing:
                 result["status"] = "failed"
-                result["errors"].append(f"Workflow did not create required artifacts: {missing_in_memory}")
-            elif any(art_type in failed_artifact_types for art_type in required_artifacts):
-                # Required artifacts failed to persist
-                failed_required = [art_type for art_type in required_artifacts if art_type in failed_artifact_types]
-                result["status"] = "failed"
-                result["errors"].append(f"Required artifacts failed to persist: {failed_required}. Check artifact creation logs.")
+                result["errors"].append(f"Workflow did not create required artifacts: {sorted(missing)}")
             else:
-                # Verify they were persisted to database (double-check)
-                if not check_required_artifacts(run_id, required_artifacts):
-                    # Artifacts created but not found in database (race condition or query issue)
+                persistence_started = True
+                artifact_result = create_artifacts_batch(
+                    result["artifacts"], workspace_id, user_id, run_id,
+                )
+                artifact_ids = artifact_result["artifact_ids"]
+                if artifact_result["failed_types"]:
                     result["status"] = "failed"
-                    result["errors"].append(f"Required artifacts not found in database after creation: {required_artifacts}. This may be a timing issue.")
-        
-        # A successful result must have a persisted, tenant-scoped dataset
-        # update; never report success with a missing normalized reference.
+                    result["errors"].append(
+                        f"Artifacts failed to persist: {artifact_result['failed_types']}"
+                    )
+                elif len(artifact_ids) != len(result["artifacts"]):
+                    result["status"] = "failed"
+                    result["errors"].append("Not all artifact specifications were persisted")
+                elif required and not check_required_artifacts(run_id, required):
+                    result["status"] = "failed"
+                    result["errors"].append(f"Required artifacts not found: {required}")
+
         if result["status"] == "succeeded" and result.get("updates") and "dataset" in result["updates"]:
+            persistence_started = True
             dataset_updates = dict(result["updates"]["dataset"])
             dataset_id = dataset_updates.pop("id")
             try:
@@ -719,199 +726,51 @@ def process_job(job: Dict[str, Any], attempt: int) -> None:
                 result["status"] = "failed"
                 result["errors"].append(f"Dataset update failed: {e}")
 
-        # Update run status
-        duration_ms = (time.time() - start_time) * 1000
-        
-        if result["status"] == "succeeded":
-            patch("jobs", {"id": job_id}, {
-                "status": "succeeded",
-                "last_error": None,
-            })
-            patch("runs", {"id": run_id}, {
-                "status": "succeeded",
-                "finished_at": now_iso(),
-            })
-            
-            # Update metrics
-            _metrics["jobs_succeeded_count"] += 1
-            _metrics["artifacts_created_count"] += len(artifact_ids)
-            
-            logger.info(
-                "job_completed",
-                job_id=job_id,
-                run_id=run_id,
-                workflow_name=workflow_name,
-                artifact_count=len(artifact_ids),
-                duration_ms=duration_ms,
-            )
+        status = "succeeded" if result["status"] == "succeeded" else "failed"
+        if status == "failed":
+            last_error = "; ".join(result["errors"]) or "Workflow failed"
+    except Exception as error:
+        transient, error_type = classify_error(error)
+        if transient and not persistence_started and attempt < MAX_WORKFLOW_ATTEMPTS:
+            status = "queued"
+            # compute_backoff_delay(1) is intentionally zero for an initial
+            # operation; scheduling a retry must use the next attempt number.
+            next_run_at = compute_next_run_at(attempt + 1)
+            last_error = str(error) or error_type
+            raised = TransientError(last_error)
         else:
-            error_msg = "; ".join(result["errors"]) or "Workflow failed"
-            patch("jobs", {"id": job_id}, {
-                "status": "failed",
-                "last_error": error_msg,
-            })
-            patch("runs", {"id": run_id}, {
-                "status": "failed",
-                "finished_at": now_iso(),
-            })
-            
-            # Update metrics
-            _metrics["jobs_failed_count"] += 1
-            
-            logger.error(
-                "job_failed",
-                error=RuntimeError(error_msg),
-                job_id=job_id,
-                run_id=run_id,
-                workflow_name=workflow_name,
-                duration_ms=duration_ms,
-            )
-    
-    except PermanentError as e:
-        # Permanent error - fail immediately
-        duration_ms = (time.time() - start_time) * 1000
-        error_report = create_error_report(e, {
-            "workflow": run_row.get("workflow_name") if "run_row" in locals() else "unknown",
-            "run_id": run_id,
-            "job_id": job_id,
-        })
-        
-        try:
-            patch("jobs", {"id": job_id}, {
-                "status": "failed",
-                "last_error": json.dumps(error_report),
-            })
-            patch("runs", {"id": run_id}, {
-                "status": "failed",
-                "finished_at": now_iso(),
-            })
-        except Exception as e2:
-            logger.error("failed_to_persist_error", error=e2, job_id=job_id)
-        
-        logger.error(
-            "job_failed_permanent",
-            error=e,
-            job_id=job_id,
-            run_id=run_id,
-            attempts=attempt,
-            duration_ms=duration_ms,
-        )
+            status = "failed"
+            last_error = json.dumps(create_error_report(error, {
+                "workflow": workflow_name, "run_id": run_id, "job_id": job_id,
+                "error_type": error_type, "persistence_started": persistence_started,
+            }))
+            raised = PermanentError(str(error) or error_type)
+
+    # Keep this OUTSIDE the processing exception handler: an ambiguous DB
+    # response must never cause re-execution or downgrade of a committed run.
+    try:
+        finish_workflow_job(job_id, attempt, status, last_error, next_run_at)
+    except Exception as error:
+        logger.error("job_transition_unconfirmed", error=error, job_id=job_id,
+                     run_id=run_id, attempts=attempt, intended_status=status)
         raise
-    
-    except TransientError as e:
-        # Transient error - retry if within budget
-        duration_ms = (time.time() - start_time) * 1000
-        
-        if attempt < max_attempts:
-            # Schedule retry with backoff
-            next_run_at = compute_next_run_at(attempt)
-            _metrics["jobs_retried_count"] += 1
-            try:
-                patch("jobs", {"id": job_id}, {
-                    "status": "queued",
-                    "next_run_at": next_run_at,
-                    "last_error": str(e),
-                })
-            except Exception as e2:
-                logger.error("failed_to_schedule_retry", error=e2, job_id=job_id)
-            
-            logger.warning(
-                "job_retry_scheduled",
-                job_id=job_id,
-                run_id=run_id,
-                attempts=attempt,
-                max_attempts=max_attempts,
-                next_run_at=next_run_at,
-                duration_ms=duration_ms,
-            )
-        else:
-            # Max attempts reached - fail permanently
-            error_report = create_error_report(e, {
-                "workflow": run_row.get("workflow_name") if "run_row" in locals() else "unknown",
-                "run_id": run_id,
-                "job_id": job_id,
-            })
-            
-            try:
-                patch("jobs", {"id": job_id}, {
-                    "status": "failed",
-                    "last_error": json.dumps(error_report),
-                })
-                patch("runs", {"id": run_id}, {
-                    "status": "failed",
-                    "finished_at": now_iso(),
-                })
-            except Exception as e2:
-                logger.error("failed_to_persist_error", error=e2, job_id=job_id)
-            
-            logger.error(
-                "job_failed_max_attempts",
-                error=e,
-                job_id=job_id,
-                run_id=run_id,
-                attempts=attempt,
-                max_attempts=max_attempts,
-                duration_ms=duration_ms,
-            )
-        raise
-    
-    except Exception as e:
-        # Unknown error - classify and handle
-        is_transient, error_type = classify_error(e)
-        duration_ms = (time.time() - start_time) * 1000
-        
-        if is_transient and attempt < max_attempts:
-            # Treat as transient
-            next_run_at = compute_next_run_at(attempt)
-            try:
-                patch("jobs", {"id": job_id}, {
-                    "status": "queued",
-                    "next_run_at": next_run_at,
-                    "last_error": str(e),
-                })
-            except Exception as e2:
-                logger.error("failed_to_schedule_retry", error=e2, job_id=job_id)
-            
-            logger.warning(
-                "job_retry_scheduled_unknown",
-                job_id=job_id,
-                run_id=run_id,
-                attempts=attempt,
-                error_type=error_type,
-                duration_ms=duration_ms,
-            )
-            raise TransientError(f"Unknown transient error: {e}") from e
-        else:
-            # Treat as permanent or max attempts reached
-            error_report = create_error_report(e, {
-                "workflow": run_row.get("workflow_name") if "run_row" in locals() else "unknown",
-                "run_id": run_id,
-                "job_id": job_id,
-                "error_type": error_type,
-            })
-            
-            try:
-                patch("jobs", {"id": job_id}, {
-                    "status": "failed",
-                    "last_error": json.dumps(error_report),
-                })
-                patch("runs", {"id": run_id}, {
-                    "status": "failed",
-                    "finished_at": now_iso(),
-                })
-            except Exception as e2:
-                logger.error("failed_to_persist_error", error=e2, job_id=job_id)
-            
-            logger.error(
-                "job_failed_unknown",
-                error=e,
-                job_id=job_id,
-                run_id=run_id,
-                attempts=attempt,
-                error_type=error_type,
-                duration_ms=duration_ms,
-            )
-            raise PermanentError(f"Job failed: {e}") from e
+    duration_ms = (time.time() - start_time) * 1000
+    if status == "succeeded":
+        _metrics["jobs_succeeded_count"] += 1
+        _metrics["artifacts_created_count"] += len(artifact_ids)
+        logger.info("job_completed", job_id=job_id, run_id=run_id,
+                    workflow_name=workflow_name, duration_ms=duration_ms,
+                    artifact_count=len(artifact_ids))
+    elif status == "queued":
+        _metrics["jobs_retried_count"] += 1
+        logger.warning("job_retry_scheduled", job_id=job_id, run_id=run_id,
+                       attempts=attempt, next_run_at=next_run_at, duration_ms=duration_ms)
+    else:
+        _metrics["jobs_failed_count"] += 1
+        logger.error("job_failed", error=RuntimeError(last_error), job_id=job_id,
+                     run_id=run_id, workflow_name=workflow_name, duration_ms=duration_ms)
+    if raised is not None:
+        raise raised
 
 
 def main():

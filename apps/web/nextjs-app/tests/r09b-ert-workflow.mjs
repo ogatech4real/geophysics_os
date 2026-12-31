@@ -16,7 +16,7 @@ export function assertUnnormalizedDataset(dataset) {
   assert.equal(dataset.normalized_dataset_sha256, null, "Unexpected normalized hash");
 }
 
-export async function verifyErtWorkflow({ a, b, aProject, bProject, request, ok }) {
+export async function verifyErtWorkflow({ a, b, aProject, bProject, request, ok, admin }) {
   assert.equal(process.env.GEO_R09B_QA, "1");
   assert.equal(process.env.NEXT_PUBLIC_SUPABASE_URL, "http://127.0.0.1:54321");
   const repo = resolve("../../..");
@@ -35,8 +35,8 @@ export async function verifyErtWorkflow({ a, b, aProject, bProject, request, ok 
   async function details(user, runId) {
     return request(user, "/api/runs/details?run_id=" + runId, 200);
   }
-  async function processQueuedRun(runId) {
-    const execution = spawnSync("python", [resolve(repo, "workers/python/tests/r09b_worker_once.py"), runId], {
+  async function processQueuedRun(runId, attempt = 1) {
+    const execution = spawnSync("python", [resolve(repo, "workers/python/tests/r09b_worker_once.py"), runId, String(attempt)], {
       cwd: repo, stdio: "inherit", timeout: 120000,
       env: {...process.env, SUPABASE_URL:"http://127.0.0.1:54321", MPLBACKEND:"Agg",
         NO_PROXY:"127.0.0.1,localhost,::1", no_proxy:"127.0.0.1,localhost,::1"},
@@ -168,4 +168,67 @@ export async function verifyErtWorkflow({ a, b, aProject, bProject, request, ok 
   console.log("PASS R09B privileged worker rejects forged cross-tenant Storage reference");
 
   console.log("R09B.1 live integration groups passed: 6");
+
+  // Competing real HTTP claims; a synthetic transient failure is finalized via
+  // the service-only RPC, then the actual Python worker processes attempt 2.
+  // The parent harness has already asserted the isolated local stack.
+  const retryDataset = await register(a, aProject, fixture);
+  const retryRun = await request(a, "/api/runs", 201, config(retryDataset, aProject));
+  const contenders = ["r09b2a-a", "r09b2a-b"];
+  const claims = await Promise.all(contenders.map(worker_id =>
+    admin.rpc("lock_next_job", {worker_id})
+  ));
+  const winners = claims.flatMap((result, i) =>
+    ok(result, "Competing queue claim").map(row => ({row, worker_id:contenders[i]}))
+  );
+  assert.equal(winners.length, 1, "Exactly one worker must claim the queued run");
+  const {row, worker_id} = winners[0];
+  assert.equal(row.run_id, retryRun.run.id);
+  assert.equal(row.attempts, 1);
+  const running = await details(a, retryRun.run.id);
+  assert.equal(running.run.status, "running");
+  assert.equal(running.jobs[0].status, "running");
+  assert.equal(running.jobs[0].locked_by, worker_id);
+  assert.ok(running.run.started_at && running.jobs[0].locked_at);
+  const transition = {
+    p_job_id:row.id, p_worker_id:worker_id, p_attempt:1, p_status:"queued",
+    p_last_error:"R09B2A synthetic transient failure",
+    p_next_run_at:new Date(Date.now()+60000).toISOString(),
+    p_worker_version:"r09b2a-test", p_engine_version:"r09b2a-test",
+  };
+  assert.ok((await a.sdk.rpc("finish_workflow_job", transition)).error);
+  assert.equal(ok(await admin.rpc("finish_workflow_job", transition), "Requeue"), true);
+  assert.equal(ok(await admin.rpc("finish_workflow_job", transition), "Requeue replay"), true);
+  const delayed = await details(a, retryRun.run.id);
+  assert.equal(delayed.run.status, "queued");
+  assert.equal(delayed.jobs[0].status, "queued");
+  assert.equal(delayed.jobs[0].locked_by, null);
+  assert.equal(delayed.jobs[0].locked_at, null);
+  assert.equal(delayed.artifacts.length, 0);
+  assert.ok(Date.parse(delayed.jobs[0].next_run_at)>Date.now());
+  assert.deepEqual(ok(await admin.rpc("lock_next_job", {worker_id:"r09b2a-early"}), "Early claim"), []);
+  // Accelerate only this synthetic test job instead of sleeping one minute.
+  ok(await admin.from("jobs").update({next_run_at:new Date(Date.now()-1000).toISOString()})
+    .eq("id",row.id).select("id").single(), "Make synthetic retry due");
+  await processQueuedRun(retryRun.run.id, 2);
+  const retried = await details(a, retryRun.run.id);
+  assert.equal(retried.run.status, "succeeded");
+  assert.equal(retried.jobs[0].status, "succeeded");
+  assert.equal(retried.jobs[0].attempts, 2);
+  assert.equal(retried.jobs[0].locked_by, null);
+  assert.equal(retried.jobs[0].locked_at, null);
+  assert.equal(retried.jobs[0].next_run_at, null);
+  assert.equal(retried.jobs[0].last_error, null);
+  assert.equal(retried.run.started_at, running.run.started_at);
+  assert.ok(retried.run.finished_at);
+  assert.equal(retried.artifacts.length, 4);
+  assert.equal(retried.artifacts.filter(x=>x.type==="qc_summary").length, 1);
+  assert.equal(retried.artifacts.filter(x=>x.type==="qc_plot").length, 3);
+  assert.equal(ok(await admin.rpc("finish_workflow_job", transition), "Stale retry"), false);
+  for (const completed of [done, failure, denied]) {
+    assert.equal(completed.jobs[0].locked_by, null);
+    assert.equal(completed.jobs[0].locked_at, null);
+    assert.equal(completed.jobs[0].next_run_at, null);
+  }
+  console.log("PASS R09B.2A competing HTTP claims, delayed retry, stale rejection and real worker completion");
 }

@@ -81,7 +81,8 @@ def test_dataset_update_failure_cannot_mark_run_succeeded():
     job = {"id": str(uuid4()), "run_id": run["id"], "payload": payload}
     def db_patch(table, match, body):
         return [] if table == "datasets" else [{"id": match["id"]}]
-    with patch("worker.main.patch", side_effect=db_patch) as db, \
+    with patch("worker.main.patch", side_effect=db_patch), \
+         patch("worker.main.finish_workflow_job") as finish, \
          patch("worker.main.select_one", return_value=run), \
          patch("worker.main.execute_workflow", return_value=output), \
          patch("worker.main.get_required_artifacts", return_value=[]), \
@@ -89,5 +90,5 @@ def test_dataset_update_failure_cannot_mark_run_succeeded():
         process_job(job, 1)
     assert output["status"] == "failed"
     assert "affected no rows" in output["errors"][0]
-    assert not any(call.args[2].get("status") == "succeeded" for call in db.call_args_list)
-    assert any(call.args[0] == "jobs" and call.args[2].get("status") == "failed" for call in db.call_args_list)
+    finish.assert_called_once()
+    assert finish.call_args.args[0:3] == (job["id"], 1, "failed")

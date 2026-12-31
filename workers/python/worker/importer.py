@@ -15,6 +15,7 @@ The orchestrator (main.py) handles database operations.
 import hashlib
 from typing import Dict, Any, Optional
 from .contracts import IngestionInput, IngestionOutput
+from .errors import TransientError
 from .utils.storage import download_from_storage, upload_to_storage, parse_storage_uri
 from .utils.security import validate_bucket, normalize_path
 from .parsers.file_profiler import profile_file
@@ -69,6 +70,8 @@ def run_ingestion(input: IngestionInput) -> IngestionOutput:
         # 2. Download raw dataset
         try:
             raw_bytes = download_from_storage(input["raw_uri"], user_id)
+        except TransientError:
+            raise
         except Exception as e:
             return IngestionOutput(
                 raw_sha256="",
@@ -253,6 +256,8 @@ def run_ingestion(input: IngestionInput) -> IngestionOutput:
                 content_type="application/json",
                 user_id=user_id,
             )
+        except TransientError:
+            raise
         except Exception as e:
             errors.append(f"Normalized dataset upload failed: {e}")
             # Continue anyway - hash is computed
@@ -276,6 +281,8 @@ def run_ingestion(input: IngestionInput) -> IngestionOutput:
             errors=errors,
         )
         
+    except TransientError:
+        raise
     except Exception as e:
         return IngestionOutput(
             raw_sha256="",

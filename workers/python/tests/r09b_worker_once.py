@@ -20,6 +20,9 @@ def main():
     ):
         raise SystemExit("Refusing to process jobs outside disposable CI")
     expected = str(UUID(sys.argv[1]))
+    expected_attempt = int(sys.argv[2]) if len(sys.argv) > 2 else 1
+    if expected_attempt not in (1, 2, 3):
+        raise SystemExit("Invalid expected attempt")
     worker_dir = Path(__file__).resolve().parents[1]
     sys.path[:0] = [str(worker_dir), str(worker_dir.parents[1] / "engine/kernel/python")]
     from worker.main import rpc_lock_next_job, process_job
@@ -28,8 +31,8 @@ def main():
     job = rpc_lock_next_job()
     if not job or job["run_id"] != expected:
         raise SystemExit("Unexpected job selected by real queue")
-    if job["attempts"] != 1:
-        raise SystemExit("Unexpected initial attempt count")
+    if job["attempts"] != expected_attempt:
+        raise SystemExit("Unexpected attempt count")
     try:
         process_job(job, job["attempts"])
     except PermanentError:
