@@ -1,5 +1,5 @@
 # Optional scientific exploration; DO NOT install into the worker or engine QA env.
-# Use a separate Python 3.11/3.12 environment, not the existing Python 3.10 venv.
+# Use a separate Python 3.12 environment; pinned discretize, geoana and pymatsolver require >=3.12.
 simpeg==0.25.2
 discretize==0.13.0
 pymatsolver==0.5.1

@@ -34,8 +34,10 @@ moderate contrasts; not an inversion backend, not a field-data fixture.
 - SimPEG: preferred candidate for the next bounded 2.5D forward/inverse
   research stage. MIT license; Python-based DC resistivity nodal model,
   discretize meshes and explicit conductivity mappings. The pinned
-  experiment uses SimPEG 0.25.2 (Python >=3.11); leave the current Python
-  3.10 engine/worker environments alone. Verify runtime image fit, transitive
+  experiment uses SimPEG 0.25.2 (Python >=3.11), but the pinned discretize
+  0.13.0, geoana 0.9.0 and pymatsolver 0.5.1 require Python >=3.12.
+  Use Python 3.12 for the isolated candidate and leave the existing engine
+  and worker environments unchanged. Verify runtime image fit, transitive
   licenses and full dependency lock before adoption.
 - pyGIMLi: strong independent comparator or alternative, including a
   documented 2.5D point-source ERT formulation and ERTManager. Apache-2.0
@@ -72,18 +74,18 @@ The optional candidate benchmark uses an isolated environment. It does not
 change engine/worker requirements. The scientific dependencies are pinned;
 CI records the exact resolved transitive environment (not yet a full runtime
 lock). In Windows CMD from the repository root, after installing Python
-3.11 or 3.12 if necessary:
+3.12 if necessary:
 
-    py -3.11 -m venv C:\ProjectFiles\GeophysicsOS-ERT-Benchmark-py311
-    C:\ProjectFiles\GeophysicsOS-ERT-Benchmark-py311\Scripts\python.exe -m pip install -r engine\kernel\python\benchmarks\r09c0-simpeg-requirements.txt
+    py -3.12 -m venv C:\ProjectFiles\GeophysicsOS-ERT-Benchmark-py312
+    C:\ProjectFiles\GeophysicsOS-ERT-Benchmark-py312\Scripts\python.exe -m pip install -r engine\kernel\python\benchmarks\r09c0-simpeg-requirements.txt
     cd engine\kernel\python
     set OPENBLAS_NUM_THREADS=1
     set OMP_NUM_THREADS=1
     set MPLBACKEND=Agg
-    C:\ProjectFiles\GeophysicsOS-ERT-Benchmark-py311\Scripts\python.exe -m benchmarks.r09c0_simpeg_forward_spike
+    C:\ProjectFiles\GeophysicsOS-ERT-Benchmark-py312\Scripts\python.exe -m benchmarks.r09c0_simpeg_forward_spike
 
 The existing Windows workstation need not install another interpreter for
-this change; the new separate CI job uses Python 3.11. The synthetic forward
+this change; the separate CI job uses Python 3.12. The synthetic forward
 test compares two meshes with fixed exterior padding, 78 Wenner observations,
 a uniform model, a two-layer model, and two swapped-position bodies. Candidate
 thresholds: finer mesh max relative analytic error <= 5% per model; max
@@ -119,11 +121,18 @@ pending after application of the patch.
 
 The same workflow now runs on recovery/scientific-baseline and retains the
 existing recovery/integration-baseline trigger. It adds separate full engine
-regression jobs (Python 3.10 and 3.11) and the Python 3.11 candidate spike,
+regression jobs (Python 3.10 and 3.11) and the Python 3.12 candidate spike,
 while the previous real Supabase integration, worker, web build and security
 checks remain unchanged. CI artifacts retain numerical JSON and candidate
 dependency evidence. Full PR/main consolidation remains a separate release
 gate. All constituent jobs must pass before accepting R09C.0A.
+
+The initial R09C.0A CI run at b4f9dc8 passed both engine regression jobs
+and the live Supabase integration job. The candidate never ran because pip
+rejected discretize 0.13.0 on Python 3.11. R09C.0AA aligns only the isolated
+candidate interpreter with the tested Python 3.12 environment. It does not
+downgrade dependencies, relax numerical thresholds, or change the production
+runtime. Repeat all four CI jobs before qualification of this forward spike.
 
 ## Next gate — R09C.0B
 

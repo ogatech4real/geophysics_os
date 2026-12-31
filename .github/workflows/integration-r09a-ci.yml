@@ -55,7 +55,7 @@ jobs:
           retention-days: 14
 
   simpeg-forward-spike:
-    name: Isolated SimPEG forward feasibility (not inversion qualification)
+    name: Isolated SimPEG forward feasibility (Python 3.12; not inversion qualification)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
@@ -71,11 +71,13 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          # The pinned discretize, geoana and pymatsolver require Python >=3.12.
+          python-version: '3.12'
           cache: pip
           cache-dependency-path: engine/kernel/python/benchmarks/r09c0-simpeg-requirements.txt
       - name: Install isolated candidate dependencies
         run: |
+          python --version
           python -m pip install -r benchmarks/r09c0-simpeg-requirements.txt
           python -m pip check
           python -m pip freeze > simpeg-resolved-dependencies.txt
