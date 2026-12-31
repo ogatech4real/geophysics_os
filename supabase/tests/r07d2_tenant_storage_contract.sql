@@ -32,6 +32,23 @@ values
   ('10000000-0000-4000-8000-000000000002','00000000-0000-0000-0000-000000000000',
    'authenticated','authenticated','geophos-qa-b@example.invalid',now(),now());
 
+-- R07D.3 enables automatic provisioning. Confirm the two synthetic accounts
+-- were provisioned, then replace ONLY their empty workspace fixtures with
+-- the original deterministic IDs required by the R07D.2 assertions.
+do $test$
+begin
+  if (select count(*) from public.user_workspaces
+      where user_id in ('10000000-0000-4000-8000-000000000001',
+                        '10000000-0000-4000-8000-000000000002')) <> 2 then
+    raise exception 'FAIL: automatic fixture provisioning';
+  end if;
+end;
+$test$;
+delete from public.workspace
+where id in (select workspace_id from public.user_workspaces
+             where user_id in ('10000000-0000-4000-8000-000000000001',
+                               '10000000-0000-4000-8000-000000000002'));
+
 insert into public.workspace (id,name) values
   ('20000000-0000-4000-8000-000000000001','QA workspace A'),
   ('20000000-0000-4000-8000-000000000002','QA workspace B');

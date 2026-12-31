@@ -83,7 +83,7 @@ jobs:
               versions.append(match[1])
           if len(set(versions)) != len(versions):
               raise SystemExit("Duplicate migration version.")
-          required = {f"{i:04d}" for i in range(1, 21)}
+          required = {f"{i:04d}" for i in range(1, 22)}
           if not required.issubset(versions):
               raise SystemExit(f"Missing historical versions: {sorted(required - set(versions))}")
           pathlib.Path("expected_versions.txt").write_text("\n".join(sorted(versions)) + "\n")
@@ -205,6 +205,19 @@ jobs:
           test ! -e supabase/.temp/project-ref
           psql -X -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 \
             -f "$GITHUB_WORKSPACE/supabase/tests/r07d2_tenant_storage_contract.sql"
+
+      - name: Test R07D.3 authorization, integrity and signup contracts
+        shell: bash
+        env:
+          PGPASSWORD: postgres
+        run: |
+          set -euo pipefail
+          test -n "${QA_DIR:-}"
+          cd "$QA_DIR"
+          test -f supabase/config.toml
+          test ! -e supabase/.temp/project-ref
+          psql -X -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            -f "$GITHUB_WORKSPACE/supabase/tests/r07d3_authorization_integrity_contract.sql"
 
       - name: Stop disposable stack
         if: always()
