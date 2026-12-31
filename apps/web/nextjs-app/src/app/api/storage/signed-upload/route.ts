@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { supabaseServer } from "@/lib/supabase/server";
 import { isAllowedBucket, isAllowedContentType, isDangerousExtension } from "@/lib/storage/allowed-types";
-import { validateStoragePath, validateArtifactPath, validateDatasetPath } from "@/lib/storage/validate-path";
-import { getFileCountForRun, getDailyFileCount, FILE_COUNT_LIMITS } from "@/lib/storage/file-count-limits";
+import { validateStoragePath } from "@/lib/storage/validate-path";
+import { getDailyFileCount, FILE_COUNT_LIMITS } from "@/lib/storage/file-count-limits";
 
 /**
  * Storage hardening: Signed upload URL generation
@@ -10,7 +10,7 @@ import { getFileCountForRun, getDailyFileCount, FILE_COUNT_LIMITS } from "@/lib/
  * - Path validation and prefix scheme
  * - Content-type enforcement
  * - File count limits
- * - TTL limits (60 seconds for uploads)
+ * - Only raw dataset uploads; signed upload lifetime is set by Supabase Storage
  */
 export async function POST(req: Request) {
   const supabase = await supabaseServer();
@@ -23,13 +23,14 @@ export async function POST(req: Request) {
   const userId = authData.user.id;
 
   try {
-    const body = await req.json();
-    const bucket = body.bucket as string;
-    const path = body.path as string;
-    const contentType = (body.contentType as string) || "";
-    const runId = body.runId as string | undefined; // Optional, for artifact validation
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
+    }
+    const { bucket, path } = body;
+    const contentType = body.contentType ?? "";
 
-    if (!bucket || !path) {
+    if (typeof bucket !== "string" || !bucket || typeof path !== "string" || !path || typeof contentType !== "string") {
       return NextResponse.json({ error: "bucket and path are required" }, { status: 400 });
     }
 
@@ -38,47 +39,16 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Invalid bucket" }, { status: 400 });
     }
 
+    // Match the database storage contract: generated artifacts and normalized
+    // datasets are written by trusted workers, not browser sessions.
+    if (bucket !== "datasets-raw") {
+      return NextResponse.json({ error: "Bucket is reserved for worker output" }, { status: 403 });
+    }
+
     // Validate path format
     const pathValidation = validateStoragePath(path, userId);
     if (!pathValidation.valid) {
       return NextResponse.json({ error: pathValidation.error }, { status: 400 });
-    }
-
-    // Enforce prefix scheme based on bucket
-    if (bucket === "artifacts") {
-      const artifactValidation = validateArtifactPath(path, userId);
-      if (!artifactValidation.valid) {
-        return NextResponse.json({ error: artifactValidation.error }, { status: 400 });
-      }
-
-      // Verify user owns the run (RLS check)
-      if (artifactValidation.runId) {
-        const { data: run } = await supabase
-          .from("runs")
-          .select("id")
-          .eq("id", artifactValidation.runId)
-          .single();
-
-        if (!run) {
-          // Return 404 to avoid resource enumeration
-          return NextResponse.json({ error: "Run not found" }, { status: 404 });
-        }
-
-        // Check file count limits per run
-        const fileCount = await getFileCountForRun(supabase, userId, artifactValidation.runId);
-        if (fileCount >= FILE_COUNT_LIMITS.maxFilesPerRun) {
-          return NextResponse.json(
-            { error: `File count limit exceeded (max ${FILE_COUNT_LIMITS.maxFilesPerRun} per run)` },
-            { status: 429 }
-          );
-        }
-      }
-    } else if (bucket === "datasets-raw" || bucket === "datasets-norm") {
-      // Validate dataset path format
-      const datasetValidation = validateDatasetPath(path, userId);
-      if (!datasetValidation.valid) {
-        return NextResponse.json({ error: datasetValidation.error }, { status: 400 });
-      }
     }
 
     // Check daily file count limit
@@ -107,8 +77,7 @@ export async function POST(req: Request) {
       );
     }
 
-    // Create signed URL with short TTL (60 seconds for uploads)
-    const expiresIn = 60; // Short-lived for security
+    // Supabase controls signed upload expiry; this call does not set a TTL.
     const { data, error } = await supabase.storage
       .from(bucket)
       .createSignedUploadUrl(path, {

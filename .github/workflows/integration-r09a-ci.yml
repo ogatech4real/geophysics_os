@@ -1,0 +1,152 @@
+name: GeophysicsOS R09A Integration CI
+
+on:
+  push:
+    branches:
+      - recovery/integration-baseline
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: integration-r09a-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  auth-storage:
+    name: Real Supabase Auth, tenant RLS and raw Storage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      OPENAI_API_KEY: ''
+      UPSTASH_REDIS_REST_URL: ''
+      UPSTASH_REDIS_REST_TOKEN: ''
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.0'
+          cache: npm
+          cache-dependency-path: apps/web/nextjs-app/package-lock.json
+
+      - uses: supabase/setup-cli@v3
+        with:
+          version: '2.84.2'
+
+      - name: Prepare disposable PostgreSQL 17 stack
+        shell: bash
+        run: |
+          set -euo pipefail
+          supabase --version
+          docker --version
+          if ! command -v psql >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y postgresql-client
+          fi
+          qa_dir="$(mktemp -d "${RUNNER_TEMP}/geophos-r09a.XXXXXXXX")"
+          echo "QA_DIR=$qa_dir" >> "$GITHUB_ENV"
+          cd "$qa_dir"
+          supabase init
+          mkdir -p supabase/migrations
+          cp "$GITHUB_WORKSPACE"/supabase/migrations/*.sql supabase/migrations/
+          python3 - <<'PY'
+          import pathlib, re, tomllib
+          p = pathlib.Path("supabase/config.toml")
+          text, count = re.subn(r"(?m)^major_version\s*=\s*\d+\s*$", "major_version = 17", p.read_text())
+          assert count == 1
+          p.write_text(text)
+          cfg = tomllib.loads(text)
+          assert cfg["db"]["major_version"] == 17 and cfg["db"]["port"] == 54322
+          assert cfg["api"]["port"] == 54321
+          versions = [f.name.split("_", 1)[0] for f in p.parent.joinpath("migrations").glob("*.sql")]
+          assert all(re.fullmatch(r"\d+", v) for v in versions)
+          assert len(set(versions)) == len(versions)
+          assert {f"{i:04d}" for i in range(1, 22)}.issubset(versions)
+          pathlib.Path("expected_versions.txt").write_text("\n".join(sorted(versions)) + "\n")
+          pathlib.Path(".r09a-disposable").touch()
+          PY
+
+      - name: Replay migrations using only the local stack
+        shell: bash
+        env:
+          PGPASSWORD: postgres
+        run: |
+          set -euo pipefail
+          [[ "$QA_DIR" == "$RUNNER_TEMP"/geophos-r09a.* ]]
+          cd "$QA_DIR"
+          test -f .r09a-disposable
+          test ! -e supabase/.temp/project-ref
+          supabase start -x studio,edge-runtime,logflare,vector,supavisor,realtime
+          supabase db reset --local --no-seed
+          local_psql=(psql -X -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1)
+          "${local_psql[@]}" -Atc 'select version from supabase_migrations.schema_migrations order by version' > actual_versions.txt
+          diff -u expected_versions.txt actual_versions.txt
+          test "$("${local_psql[@]}" -Atc "select current_setting('server_version_num')::integer / 10000")" = 17
+          "${local_psql[@]}" -f "$GITHUB_WORKSPACE/supabase/tests/r07d2_tenant_storage_contract.sql"
+          "${local_psql[@]}" -f "$GITHUB_WORKSPACE/supabase/tests/r07d3_authorization_integrity_contract.sql"
+
+      - name: Export disposable Auth and Storage configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$QA_DIR"
+          test -f .r09a-disposable
+          test ! -e supabase/.temp/project-ref
+          umask 077
+          supabase status -o env > local.env
+          python3 - <<'PY'
+          import os, pathlib, shlex
+          values = {}
+          for line in pathlib.Path("local.env").read_text().splitlines():
+              if "=" not in line:
+                  continue
+              key, value = line.split("=", 1)
+              pieces = shlex.split(value)
+              if len(pieces) == 1:
+                  values[key.strip()] = pieces[0]
+          assert values.get("API_URL") == "http://127.0.0.1:54321", "Unexpected Supabase endpoint"
+          assert values.get("ANON_KEY") and values.get("SERVICE_ROLE_KEY")
+          assert values["ANON_KEY"] != values["SERVICE_ROLE_KEY"]
+          with open(os.environ["GITHUB_ENV"], "a") as out:
+              for local, target in [
+                  ("API_URL", "NEXT_PUBLIC_SUPABASE_URL"),
+                  ("ANON_KEY", "NEXT_PUBLIC_SUPABASE_ANON_KEY"),
+                  ("SERVICE_ROLE_KEY", "SUPABASE_SERVICE_ROLE_KEY"),
+              ]:
+                  value = values[local]
+                  assert "\n" not in value and "\r" not in value
+                  if local != "API_URL":
+                      print("::add-mask::" + value)
+                  out.write(target + "=" + value + "\n")
+              out.write("GEO_R09A_QA=1\n")
+          pathlib.Path("local.env").unlink()
+          PY
+
+      - name: Reproducible web build and security gates
+        working-directory: apps/web/nextjs-app
+        run: |
+          npm ci --no-audit --no-fund
+          npm run typecheck
+          npm run lint
+          npm run test:contracts
+          npm run build
+          npm audit --omit=dev --audit-level=low
+
+      - name: Live Auth, tenant and raw Storage integration
+        working-directory: apps/web/nextjs-app
+        run: npm run test:integration:r09a
+
+      - name: Stop disposable stack
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -n "${QA_DIR:-}" && "$QA_DIR" == "$RUNNER_TEMP"/geophos-r09a.* && -f "$QA_DIR/.r09a-disposable" && ! -e "$QA_DIR/supabase/.temp/project-ref" ]]; then
+            cd "$QA_DIR"
+            supabase stop --no-backup
+          fi

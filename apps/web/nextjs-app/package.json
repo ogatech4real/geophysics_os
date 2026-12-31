@@ -9,7 +9,8 @@
     "lint": "eslint src",
     "typecheck": "next typegen && tsc --noEmit",
     "test:contracts": "node --test tests/schema-contracts.test.mjs tests/proxy-session.test.mjs",
-    "test:smoke": "node tests/web-smoke.mjs"
+    "test:smoke": "node tests/web-smoke.mjs",
+    "test:integration:r09a": "node tests/r09a-auth-storage.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "0.12.7",

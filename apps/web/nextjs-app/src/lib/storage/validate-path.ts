@@ -15,8 +15,8 @@ export function validateStoragePath(
     return { valid: false, error: "Path must start with user ID" };
   }
 
-  // No path traversal
-  if (path.includes("..") || path.includes("//")) {
+  // Reject empty object names, ambiguous separators, traversal, and control characters.
+  if (path.endsWith("/") || path.includes("..") || path.includes("//") || path.includes("\\") || /[\x00-\x1f\x7f]/.test(path)) {
     return { valid: false, error: "Invalid path format (no path traversal)" };
   }
 

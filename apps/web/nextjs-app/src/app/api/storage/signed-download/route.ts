@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { supabaseServer } from "@/lib/supabase/server";
 import { isAllowedBucket } from "@/lib/storage/allowed-types";
-import { validateStoragePath, validateArtifactPath, validateDatasetPath } from "@/lib/storage/validate-path";
+import { validateStoragePath, validateArtifactPath } from "@/lib/storage/validate-path";
 
 /**
  * Storage hardening: Signed download URL generation
@@ -20,13 +20,19 @@ export async function POST(req: Request) {
   const userId = authData.user.id;
 
   try {
-    const body = await req.json().catch(() => ({}));
-    const bucket = body.bucket as string;
-    const path = body.path as string;
-    const requestedExpiresIn = Number(body.expiresIn ?? 120);
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
+    }
+    const { bucket, path } = body;
+    const requestedExpiresIn = body.expiresIn ?? 120;
 
-    if (!bucket || !path) {
+    if (typeof bucket !== "string" || !bucket || typeof path !== "string" || !path) {
       return NextResponse.json({ error: "bucket and path are required" }, { status: 400 });
+    }
+
+    if (typeof requestedExpiresIn !== "number" || !Number.isSafeInteger(requestedExpiresIn) || requestedExpiresIn <= 0) {
+      return NextResponse.json({ error: "expiresIn must be a positive integer" }, { status: 400 });
     }
 
     // CRITICAL: Enforce bucket allowlist
@@ -61,37 +67,26 @@ export async function POST(req: Request) {
         }
       }
     } else if (bucket === "datasets-raw" || bucket === "datasets-norm") {
-      // Validate dataset path format
-      const datasetValidation = validateDatasetPath(path, userId);
-      if (!datasetValidation.valid) {
-        return NextResponse.json({ error: datasetValidation.error }, { status: 400 });
+      // Raw uploads are user/project/file, not necessarily user/dataset/file.
+      // Match the registered URI exactly using the caller's RLS-scoped client.
+      const column = bucket === "datasets-raw" ? "raw_uri" : "normalized_uri";
+      const { data: dataset, error: lookupError } = await supabase
+        .from("datasets")
+        .select("id")
+        .eq(column, `supabase://${bucket}/${path}`)
+        .limit(1)
+        .maybeSingle();
+
+      if (lookupError) {
+        return NextResponse.json({ error: "Dataset lookup failed" }, { status: 500 });
       }
-
-      // If datasetId is present, verify ownership
-      if (datasetValidation.datasetId) {
-        const { data: dataset } = await supabase
-          .from("datasets")
-          .select("id")
-          .eq("id", datasetValidation.datasetId)
-          .single();
-
-        if (!dataset) {
-          // Return 404 to avoid resource enumeration
-          return NextResponse.json({ error: "Dataset not found" }, { status: 404 });
-        }
+      if (!dataset) {
+        return NextResponse.json({ error: "Dataset not found" }, { status: 404 });
       }
     }
 
     // Enforce TTL limits (max 120 seconds for downloads)
     const expiresIn = Math.min(requestedExpiresIn, 120);
-
-    // Verify file exists (optional but good for security)
-    const { data: fileData, error: fileError } = await supabase.storage
-      .from(bucket)
-      .list(path.split("/").slice(0, -1).join("/"), {
-        limit: 1,
-        search: path.split("/").pop() || "",
-      });
 
     // Create signed URL
     const { data, error } = await supabase.storage.from(bucket).createSignedUrl(path, expiresIn);
