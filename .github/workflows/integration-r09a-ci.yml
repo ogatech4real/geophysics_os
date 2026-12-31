@@ -1,4 +1,4 @@
-name: GeophysicsOS R09A Integration CI
+name: GeophysicsOS R09A and R09B.1 Integration CI
 
 on:
   push:
@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   auth-storage:
-    name: Real Supabase Auth, tenant RLS and raw Storage
+    name: Real Supabase Auth, Storage, queue and ERT QC
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -66,7 +66,7 @@ jobs:
           versions = [f.name.split("_", 1)[0] for f in p.parent.joinpath("migrations").glob("*.sql")]
           assert all(re.fullmatch(r"\d+", v) for v in versions)
           assert len(set(versions)) == len(versions)
-          assert {f"{i:04d}" for i in range(1, 22)}.issubset(versions)
+          assert {f"{i:04d}" for i in range(1, 23)}.issubset(versions)
           pathlib.Path("expected_versions.txt").write_text("\n".join(sorted(versions)) + "\n")
           pathlib.Path(".r09a-disposable").touch()
           PY
@@ -89,6 +89,7 @@ jobs:
           test "$("${local_psql[@]}" -Atc "select current_setting('server_version_num')::integer / 10000")" = 17
           "${local_psql[@]}" -f "$GITHUB_WORKSPACE/supabase/tests/r07d2_tenant_storage_contract.sql"
           "${local_psql[@]}" -f "$GITHUB_WORKSPACE/supabase/tests/r07d3_authorization_integrity_contract.sql"
+          "${local_psql[@]}" -f "$GITHUB_WORKSPACE/supabase/tests/r09b1_atomic_enqueue_contract.sql"
 
       - name: Export disposable Auth and Storage configuration
         shell: bash
@@ -127,6 +128,22 @@ jobs:
           pathlib.Path("local.env").unlink()
           PY
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+          cache: pip
+          cache-dependency-path: |
+            engine/kernel/python/requirements.txt
+            workers/python/requirements-dev.txt
+            workers/python/worker/requirements.txt
+
+      - name: Install worker and engine QA dependencies
+        run: |
+          python -m pip install --only-binary=:all: -r engine/kernel/python/requirements.txt -r workers/python/requirements-dev.txt -r workers/python/worker/requirements.txt
+
+      - name: Worker regression baseline and R09B.1 unit checks
+        run: python workers/python/run_worker_qa.py
+
       - name: Reproducible web build and security gates
         working-directory: apps/web/nextjs-app
         run: |
@@ -137,8 +154,14 @@ jobs:
           npm run build
           npm audit --omit=dev --audit-level=low
 
-      - name: Live Auth, tenant and raw Storage integration
+      - name: Live Auth, tenant, raw Storage and ERT QC integration
         working-directory: apps/web/nextjs-app
+        env:
+          GEO_R09B_QA: '1'
+          WORKER_ID: r09b-ci
+          WORKER_VERSION: ${{ github.sha }}
+          ENGINE_VERSION: ${{ github.sha }}
+          MPLBACKEND: Agg
         run: npm run test:integration:r09a
 
       - name: Stop disposable stack

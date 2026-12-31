@@ -76,3 +76,16 @@ test("workflow registry accepts legacy dataset ID format and rejects malformed I
   assert.equal(ert.configSchema.safeParse({ dataset_id: legacyId }).success, true);
   assert.equal(ert.configSchema.safeParse({ dataset_id: "invalid" }).success, false);
 });
+
+test("run creation accepts the authoritative top-level dataset ID", () => {
+  const payload = { project_id: id, dataset_id: legacyId, workflow_name: "ert_qc", config: {} };
+  assert.deepEqual(RunCreateSchema.parse(payload), payload);
+  assert.equal(RunCreateSchema.safeParse({ ...payload, dataset_id: "bad" }).success, false);
+});
+
+test("deterministic config hashing includes nested fields and array order", async () => {
+  const { hashConfig } = await import("../src/lib/utils/hashing.ts");
+  assert.equal(hashConfig({ b: [1,2], a: { y: 2, x: 1 } }), hashConfig({ a: { x: 1, y: 2 }, b: [1,2] }));
+  assert.notEqual(hashConfig({ a: { x: 1 } }), hashConfig({ a: { x: 2 } }));
+  assert.notEqual(hashConfig({ a: [1,2] }), hashConfig({ a: [2,1] }));
+});

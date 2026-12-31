@@ -24,7 +24,8 @@ export async function GET(req: Request) {
     .eq("id", run_id)
     .single();
 
-  if (runErr) return NextResponse.json({ error: runErr.message }, { status: 500 });
+  if (runErr?.code === "PGRST116") return NextResponse.json({ error: "Run not found" }, { status: 404 });
+  if (runErr) return NextResponse.json({ error: "Run lookup failed" }, { status: 500 });
   if (!run) return NextResponse.json({ error: "Run not found" }, { status: 404 });
 
   // Fetch jobs + artifacts

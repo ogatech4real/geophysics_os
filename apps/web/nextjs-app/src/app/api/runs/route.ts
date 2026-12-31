@@ -1,5 +1,9 @@
 import { NextResponse } from "next/server";
 import { supabaseServer } from "@/lib/supabase/server";
+import { RunCreateSchema } from "@/lib/contracts";
+import { Workflows } from "@/lib/workflows/registry";
+import { hashConfig } from "@/lib/utils/hashing";
+import { z } from "zod";
 
 export async function GET() {
   const supabase = await supabaseServer();
@@ -23,53 +27,53 @@ export async function POST(req: Request) {
   const { data: authData, error: authErr } = await supabase.auth.getUser();
   if (authErr || !authData.user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const body = await req.json().catch(() => ({}));
+  const parsed = RunCreateSchema.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) return NextResponse.json({ error: "Invalid run request" }, { status: 400 });
 
-  const project_id = body.project_id ?? null;
-  const workflow_name = body.workflow_name ?? "unknown";
-  const config = body.config ?? {};
-  
-  // Compute deterministic config hash
-  const { hashConfig } = await import("@/lib/utils/hashing");
-  const config_hash = hashConfig(config);
+  const { project_id, workflow_name } = parsed.data;
+  const workflow = Workflows.find(w => w.name === workflow_name);
+  if (!workflow) {
+    return NextResponse.json({ error: "Workflow not enabled for recovery" }, { status: 400 });
+  }
 
-  // FIX: Use get_user_workspace_id() instead of current_workspace_id()
-  const { data: ws, error: wsErr } = await supabase.rpc("get_user_workspace_id");
-  if (wsErr) return NextResponse.json({ error: wsErr.message }, { status: 500 });
-  if (!ws) return NextResponse.json({ error: "User workspace not found. Please ensure you have completed signup." }, { status: 404 });
+  const config = { ...parsed.data.config };
+  const nestedId = config.dataset_id;
+  if (nestedId != null && !z.guid().safeParse(nestedId).success) {
+    return NextResponse.json({ error: "Invalid dataset ID" }, { status: 400 });
+  }
+  if (parsed.data.dataset_id != null && nestedId != null &&
+      parsed.data.dataset_id !== nestedId) {
+    return NextResponse.json({ error: "Conflicting dataset IDs" }, { status: 400 });
+  }
+  const dataset_id = parsed.data.dataset_id ?? (nestedId as string | null | undefined) ?? null;
+  if (dataset_id) config.dataset_id = dataset_id;
+  if (workflow_name === "ert_qc" && (!project_id || !dataset_id)) {
+    return NextResponse.json({ error: "ERT QC requires a project and dataset" }, { status: 400 });
+  }
 
-  // Get workflow version from registry
-  const { Workflows } = await import("@/lib/workflows/registry");
-  const workflow = Workflows.find((w) => w.name === workflow_name);
-  const workflow_version = workflow ? `${workflow.name}@${workflow.version}` : `${workflow_name}@0.1.0`;
+  if (dataset_id) {
+    const { data: dataset, error: lookupError } = await supabase
+      .from("datasets").select("id,project_id,method,format,raw_uri").eq("id", dataset_id).maybeSingle();
+    if (lookupError) return NextResponse.json({ error: "Dataset lookup failed" }, { status: 500 });
+    if (!dataset) return NextResponse.json({ error: "Dataset not found" }, { status: 404 });
+    if (dataset.project_id !== project_id) {
+      return NextResponse.json({ error: "Dataset does not belong to project" }, { status: 400 });
+    }
+    // Registered metadata is authoritative, not caller-supplied configuration.
+    Object.assign(config, { method: dataset.method, format: dataset.format, raw_uri: dataset.raw_uri });
+  }
 
-  const { data: run, error: runErr } = await supabase
-    .from("runs")
-    .insert({
-      workspace_id: ws,
-      created_by: authData.user.id,
-      project_id,
-      workflow_name,
-      workflow_version,
-      config,
-      config_hash,
-      status: "queued",
-    })
-    .select("*")
-    .single();
-
-  if (runErr) return NextResponse.json({ error: runErr.message }, { status: 500 });
-
-  const { error: jobErr } = await supabase.from("jobs").insert({
-    workspace_id: ws,
-    created_by: authData.user.id,
-    run_id: run.id,
-    kind: "workflow",
-    status: "queued",
-    payload: { workflow_name, config },
+  const { data, error } = await supabase.rpc("enqueue_workflow_run", {
+    p_project_id: project_id,
+    p_dataset_id: dataset_id,
+    p_workflow_name: workflow_name,
+    p_workflow_version: `${workflow.name}@${workflow.version}`,
+    p_config: config,
+    p_config_hash: hashConfig(config),
   });
-
-  if (jobErr) return NextResponse.json({ error: jobErr.message, run }, { status: 500 });
-
-  return NextResponse.json({ run }, { status: 201 });
+  if (error) {
+    const status = error.code === "P0002" ? 404 : error.code === "22023" ? 400 : error.code === "42501" ? 403 : 500;
+    return NextResponse.json({ error: status === 500 ? "Run enqueue failed" : error.message }, { status });
+  }
+  return NextResponse.json(data, { status: 201 });
 }

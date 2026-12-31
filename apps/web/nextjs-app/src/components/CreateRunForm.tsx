@@ -72,8 +72,7 @@ export function CreateRunForm({
           style={{ colorScheme: 'dark' }}
         >
           <option value="ert_ip_placeholder" className="bg-gray-900 text-white">ERT/IP (placeholder)</option>
-          <option value="seismic_placeholder" className="bg-gray-900 text-white">Seismic (placeholder)</option>
-          <option value="mag_grav_placeholder" className="bg-gray-900 text-white">Mag/Grav (placeholder)</option>
+          <option value="qc_placeholder" className="bg-gray-900 text-white">Pipeline diagnostic (placeholder)</option>
         </select>
 
         <textarea

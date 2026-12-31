@@ -26,6 +26,14 @@ from .canonical.ert_ip import to_canonical, serialize_canonical
 from .utils import sha256_bytes
 
 
+def normalized_storage_path(raw_path: str, dataset_id: str) -> str:
+    """Use one path contract for the Storage upload and dataset DB reference."""
+    parts = raw_path.split("/")
+    if len(parts) >= 3:
+        return f"{parts[0]}/{parts[1]}/{dataset_id}/normalized.json"
+    return f"{parts[0]}/{dataset_id}/normalized.json"
+
+
 def run_ingestion(input: IngestionInput) -> IngestionOutput:
     """Run ingestion pipeline.
     
@@ -234,16 +242,9 @@ def run_ingestion(input: IngestionInput) -> IngestionOutput:
         # 8. Compute normalized hash
         normalized_sha256 = sha256_bytes(normalized_bytes)
         
-        # 9. Upload normalized dataset to Storage
-        # Path: {user_id}/{project_id}/{dataset_id}/normalized.json
-        path_parts = raw_path.split("/")
-        if len(path_parts) >= 2:
-            # Extract project_id from path
-            project_part = path_parts[1] if len(path_parts) > 1 else "unknown"
-            norm_path = f"{user_id}/{project_part}/{input['dataset_id']}/normalized.json"
-        else:
-            norm_path = f"{user_id}/{input['dataset_id']}/normalized.json"
-        
+        # 9. Upload normalized dataset to Storage.
+        norm_path = normalized_storage_path(raw_path, input["dataset_id"])
+
         try:
             upload_to_storage(
                 bucket="datasets-norm",

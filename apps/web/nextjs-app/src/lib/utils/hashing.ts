@@ -17,7 +17,12 @@ import crypto from "crypto";
  */
 export function hashConfig(config: object): string {
   // Canonical JSON: sorted keys, no whitespace variance
-  const canonical = JSON.stringify(config, Object.keys(config).sort());
+  const canonical = JSON.stringify(config, (_key, value) => {
+    if (value && typeof value === "object" && !Array.isArray(value)) {
+      return Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]]));
+    }
+    return value;
+  });
   
   // Compute SHA-256 hash
   return crypto.createHash("sha256").update(canonical).digest("hex");

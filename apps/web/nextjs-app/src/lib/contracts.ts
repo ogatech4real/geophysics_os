@@ -12,6 +12,7 @@ import { z } from "zod";
 
 export const RunCreateSchema = z.object({
   project_id: z.guid().nullable(),
+  dataset_id: z.guid().nullable().optional(),
   workflow_name: z.string().min(1),
   config: z.record(z.string(), z.unknown()),
 });

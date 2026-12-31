@@ -50,7 +50,7 @@ export function ProjectHubClient({ projectId }: { projectId: string }) {
       const datasetPath = `${uid}/${projectId}/${Date.now()}-${file.name}`;
 
       const up = await supabase.storage.from(bucket).upload(datasetPath, file, {
-        upsert: true,
+        upsert: false,
         contentType: file.type || "application/octet-stream",
       });
       if (up.error) throw new Error(up.error.message);
@@ -86,6 +86,7 @@ export function ProjectHubClient({ projectId }: { projectId: string }) {
         body: JSON.stringify({
           project_id: projectId,
           workflow_name,
+          dataset_id: ds.id,
           config: {
             dataset_id: ds.id,
             method,
@@ -123,10 +124,10 @@ export function ProjectHubClient({ projectId }: { projectId: string }) {
               style={{ colorScheme: 'dark' }}
             >
               <option value="ert" className="bg-gray-900 text-white">ERT / IP</option>
-              <option value="seismic" className="bg-gray-900 text-white">Seismic</option>
-              <option value="magnetics" className="bg-gray-900 text-white">Magnetics</option>
-              <option value="gpr" className="bg-gray-900 text-white">GPR</option>
-              <option value="gravity" className="bg-gray-900 text-white">Gravity</option>
+              <option value="seismic" disabled className="bg-gray-900 text-white">Seismic — pending integration</option>
+              <option value="magnetics" disabled className="bg-gray-900 text-white">Magnetics — pending integration</option>
+              <option value="gpr" disabled className="bg-gray-900 text-white">GPR — pending integration</option>
+              <option value="gravity" disabled className="bg-gray-900 text-white">Gravity — pending integration</option>
             </select>
           </div>
 

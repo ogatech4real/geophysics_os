@@ -6,6 +6,7 @@ Handles Supabase Storage operations with proper validation and error handling.
 
 import requests
 from typing import Optional
+from urllib.parse import quote
 from .security import validate_bucket, normalize_path, validate_path_prefix
 from ..config import SUPABASE_URL, SERVICE_ROLE_KEY
 
@@ -66,7 +67,7 @@ def download_from_storage(uri: str, user_id: str) -> bytes:
     normalized_path = normalize_path(path)
     
     # Download from Storage
-    url = f"{STORAGE}/object/{bucket}/{normalized_path}"
+    url = f"{STORAGE}/object/{bucket}/{quote(normalized_path, safe='/')}"
     try:
         r = requests.get(url, headers=STORAGE_HEADERS, timeout=60)
         r.raise_for_status()
@@ -113,7 +114,7 @@ def upload_to_storage(
     normalized_path = normalize_path(path)
     
     # Upload
-    url = f"{STORAGE}/object/{bucket}/{normalized_path}"
+    url = f"{STORAGE}/object/{bucket}/{quote(normalized_path, safe='/')}"
     headers = {
         **STORAGE_HEADERS,
         "Content-Type": content_type,

@@ -639,13 +639,14 @@ def process_job(job: Dict[str, Any], attempt: int) -> None:
             "status": "running",
             "started_at": now_iso(),
             "worker_version": WORKER_VERSION,
+            "engine_version": ENGINE_VERSION,
         })
         
         # Fetch run row with ALL required fields (single query)
         run_row = select_one(
             "runs",
             {"id": run_id},
-            columns="id,workspace_id,created_by,workflow_name,config_hash,project_id,created_at,dataset_id",
+            columns="id,workspace_id,created_by,workflow_name,workflow_version,config,config_hash,project_id,created_at,dataset_id",
         )
         
         if not run_row:
@@ -699,17 +700,25 @@ def process_job(job: Dict[str, Any], attempt: int) -> None:
                     result["status"] = "failed"
                     result["errors"].append(f"Required artifacts not found in database after creation: {required_artifacts}. This may be a timing issue.")
         
-        # Apply updates (e.g., dataset normalized_uri, hashes)
-        if result.get("updates") and "dataset" in result["updates"]:
-            dataset_updates = result["updates"]["dataset"]
+        # A successful result must have a persisted, tenant-scoped dataset
+        # update; never report success with a missing normalized reference.
+        if result["status"] == "succeeded" and result.get("updates") and "dataset" in result["updates"]:
+            dataset_updates = dict(result["updates"]["dataset"])
             dataset_id = dataset_updates.pop("id")
             try:
-                patch("datasets", {"id": dataset_id}, dataset_updates)
+                if dataset_id != run_row.get("dataset_id"):
+                    raise PermanentError("Dataset update does not match the run")
+                updated = patch("datasets", {
+                    "id": dataset_id, "workspace_id": workspace_id, "created_by": user_id,
+                }, dataset_updates)
+                if not updated:
+                    raise PermanentError("Dataset update affected no rows")
                 logger.info("dataset_updated", dataset_id=dataset_id, run_id=run_id)
             except Exception as e:
                 logger.error("dataset_update_failed", error=e, dataset_id=dataset_id, run_id=run_id)
+                result["status"] = "failed"
                 result["errors"].append(f"Dataset update failed: {e}")
-        
+
         # Update run status
         duration_ms = (time.time() - start_time) * 1000
         
@@ -1034,7 +1043,7 @@ def main():
         except Exception as e:
             # Unexpected error
             logger.error("job_processing_unexpected_error", error=e, job_id=job_id)
-            metrics["jobs_failed_count"] += 1
+            _metrics["jobs_failed_count"] += 1
 
         time.sleep(1)
 
