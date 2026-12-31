@@ -51,6 +51,10 @@ class WorkflowResult(TypedDict):
 
 class _IngestionOptions(TypedDict, total=False):
     defer_normalized_upload: bool
+    expected_raw_sha256: str
+    expected_raw_size_bytes: int
+    source_filename: str
+    deterministic_only: bool
 
 
 class IngestionInput(_IngestionOptions):

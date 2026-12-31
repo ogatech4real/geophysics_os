@@ -30,9 +30,19 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub','11000000-0000-4000-8000-000000000024',true);
 select set_config('request.jwt.claims','{"sub":"11000000-0000-4000-8000-000000000024","role":"authenticated"}',true);
 insert into public.projects(id,name) values ('31000000-0000-4000-8000-000000000024','Lease fixture');
-insert into public.datasets(id,project_id,method,format,raw_uri) values
- ('41000000-0000-4000-8000-000000000024','31000000-0000-4000-8000-000000000024','ert','csv',
-  'supabase://datasets-raw/11000000-0000-4000-8000-000000000024/fixture.csv');
+-- Metadata-only snapshot fixture; real byte readback is tested through HTTP.
+reset role;
+insert into storage.objects(bucket_id,name) values
+ ('datasets-input','11000000-0000-4000-8000-000000000024/41000000-0000-4000-8000-000000000024/'||repeat('c',64)||'/raw');
+set local role service_role;
+select set_config('request.jwt.claim.sub','',true);
+select set_config('request.jwt.claims','{"role":"service_role"}',true);
+select public.register_verified_ert_dataset('41000000-0000-4000-8000-000000000024','11000000-0000-4000-8000-000000000024','31000000-0000-4000-8000-000000000024',
+  'ert','csv','supabase://datasets-raw/11000000-0000-4000-8000-000000000024/fixture.csv',repeat('c',64),100,'{}'::jsonb);
+reset role;
+set local role authenticated;
+select set_config('request.jwt.claim.sub','11000000-0000-4000-8000-000000000024',true);
+select set_config('request.jwt.claims','{"sub":"11000000-0000-4000-8000-000000000024","role":"authenticated"}',true);
 insert into public.runs(id,project_id,dataset_id,workflow_name,status) values
  ('51000000-0000-4000-8000-000000000024','31000000-0000-4000-8000-000000000024',
   '41000000-0000-4000-8000-000000000024','ert_qc','queued');
@@ -125,6 +135,10 @@ begin
     perform public.publish_workflow_outputs(j,'new',2,a,ds||'{"id":"forged"}'::jsonb,'w','e');
     raise exception 'Forged dataset accepted';
   exception when invalid_parameter_value then null; end;
+  begin
+    perform public.publish_workflow_outputs(j,'new',2,a,ds||jsonb_build_object('raw_dataset_sha256',repeat('e',64)),'w','e');
+    raise exception 'Wrong raw hash accepted';
+  exception when invalid_parameter_value then null; end;
   perform set_config('qa.r09b2b_fail_publish','on',true);
   begin
     perform public.publish_workflow_outputs(j,'new',2,a,ds,'w','e');
@@ -155,7 +169,7 @@ begin
   if (select count(*) from public.artifacts where run_id=r)<>1
     or (select count(*) from public.dataset_qc_revisions where run_id=r)<>1
     or not exists(select 1 from public.dataset_qc_revisions q where q.run_id=r
-      and q.dataset_id=d and q.created_by=u::uuid and q.attempt=2
+      and q.dataset_id=d and q.input_revision_id=d and q.created_by=u::uuid and q.attempt=2
       and q.raw_dataset_sha256=ds->>'raw_dataset_sha256'
       and q.normalized_dataset_sha256=ds->>'normalized_dataset_sha256'
       and q.normalized_uri=ds->>'normalized_uri' and q.qc_summary_sha256=repeat('a',64)

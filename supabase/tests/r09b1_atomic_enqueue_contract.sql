@@ -36,9 +36,19 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub','11000000-0000-4000-8000-000000000009',true);
 select set_config('request.jwt.claims','{"sub":"11000000-0000-4000-8000-000000000009","role":"authenticated"}',true);
 insert into public.projects(id,name) values ('31000000-0000-4000-8000-000000000009','R09B fixture');
-insert into public.datasets(id,project_id,method,format,raw_uri) values
- ('41000000-0000-4000-8000-000000000009','31000000-0000-4000-8000-000000000009',
-  'ert','csv','supabase://datasets-raw/11000000-0000-4000-8000-000000000009/qa.csv');
+-- Metadata-only snapshot fixture; real byte readback is tested through HTTP.
+reset role;
+insert into storage.objects(bucket_id,name) values
+ ('datasets-input','11000000-0000-4000-8000-000000000009/41000000-0000-4000-8000-000000000009/'||repeat('c',64)||'/raw');
+set local role service_role;
+select set_config('request.jwt.claim.sub','',true);
+select set_config('request.jwt.claims','{"role":"service_role"}',true);
+select public.register_verified_ert_dataset('41000000-0000-4000-8000-000000000009','11000000-0000-4000-8000-000000000009','31000000-0000-4000-8000-000000000009',
+  'ert','csv','supabase://datasets-raw/11000000-0000-4000-8000-000000000009/qa.csv',repeat('c',64),100,'{}'::jsonb);
+reset role;
+set local role authenticated;
+select set_config('request.jwt.claim.sub','11000000-0000-4000-8000-000000000009',true);
+select set_config('request.jwt.claims','{"sub":"11000000-0000-4000-8000-000000000009","role":"authenticated"}',true);
 
 do $test$
 declare
@@ -66,6 +76,7 @@ begin
     or not exists (select 1 from public.runs r join public.jobs j on j.run_id=r.id
       where r.id=(v_result->'run'->>'id')::uuid and j.id=(v_result->>'job_id')::uuid
         and r.dataset_id='41000000-0000-4000-8000-000000000009'
+        and r.input_revision_id=r.dataset_id
         and j.payload->>'dataset_id'=r.dataset_id::text
         and r.created_by=j.created_by and r.workspace_id=j.workspace_id
         and r.status='queued' and j.status='queued') then

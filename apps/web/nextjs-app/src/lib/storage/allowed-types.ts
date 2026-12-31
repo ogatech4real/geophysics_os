@@ -3,7 +3,7 @@
  * Prevents XSS-by-file-upload attacks
  */
 
-export const ALLOWED_BUCKETS = ["artifacts", "datasets-raw", "datasets-norm"] as const;
+export const ALLOWED_BUCKETS = ["artifacts", "datasets-raw", "datasets-norm", "datasets-input"] as const;
 
 export type AllowedBucket = (typeof ALLOWED_BUCKETS)[number];
 
@@ -29,6 +29,7 @@ const ALLOWED_TYPES_BY_BUCKET: Record<AllowedBucket, string[]> = {
     "application/zip",
     // Add other raw data formats as needed
   ],
+  "datasets-input": ["application/octet-stream"],
   "datasets-norm": [
     "application/json",
     "text/plain",

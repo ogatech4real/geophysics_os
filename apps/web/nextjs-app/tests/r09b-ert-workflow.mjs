@@ -60,6 +60,26 @@ export async function verifyErtWorkflow({ a, b, aProject, bProject, request, ok,
   const bad = await register(a, aProject, Buffer.from("not,an,ert,file\ninvalid,data\n"));
   const bDataset = await register(b, bProject, fixture);
   assertUnnormalizedDataset(bad);
+  const input = good.input_revision;
+  assert.equal(input.dataset_id,good.id);
+  assert.equal(input.raw_sha256,sha256(fixture));
+  assert.equal(input.size_bytes,fixture.length);
+  assert.equal(input.source_uri,good.raw_uri);
+  assert.equal(input.registration_version,"ert-input/v1");
+  const inputPath = input.snapshot_uri.slice("supabase://datasets-input/".length);
+  assert.ok((await readSigned(a,"datasets-input",inputPath)).equals(fixture));
+  assert.deepEqual(ok(await b.sdk.from("dataset_input_revisions").select("*").eq("dataset_id",good.id),
+    "Foreign input revision RLS"),[]);
+  assert.ok((await b.sdk.storage.from("datasets-input").download(inputPath)).error);
+  assert.ok((await a.sdk.storage.from("datasets-input").upload(inputPath,new Blob(["tampered"]),
+    {contentType:"application/octet-stream",upsert:true})).error);
+  await a.sdk.storage.from("datasets-input").remove([inputPath]);
+  assert.ok((await readSigned(a,"datasets-input",inputPath)).equals(fixture));
+  await request(b,"/api/storage/signed-download",400,{bucket:"datasets-input",path:inputPath});
+  await request(a,"/api/storage/signed-upload",403,{bucket:"datasets-input",path:inputPath,contentType:"application/octet-stream"});
+  await request(a,"/api/datasets",404,{project_id:aProject.id,method:"ert",format:"csv",
+    raw_uri:"supabase://datasets-raw/"+a.id+"/"+randomUUID()+".csv"});
+  console.log("PASS R09C.0B2 verified snapshot, tenant isolation, immutable browser access and missing source rejection");
   const before = (await request(a, "/api/runs", 200)).length;
   await request(a, "/api/runs", 400, {project_id:aProject.id, workflow_name:"ert_qc", config:{}});
   await request(a, "/api/runs", 400, {...config(good,aProject), dataset_id:bad.id});
@@ -81,11 +101,13 @@ export async function verifyErtWorkflow({ a, b, aProject, bProject, request, ok,
   const enqueued = await request(a, "/api/runs", 201, config(good,aProject));
   const id = enqueued.run.id;
   assert.equal(enqueued.run.dataset_id, good.id);
+  assert.equal(enqueued.run.input_revision_id, good.id);
   assert.equal(enqueued.run.project_id, aProject.id);
   assert.equal(enqueued.run.status,"queued");
   assert.match(enqueued.run.config_hash,/^[a-f0-9]{64}$/);
   const queued = await details(a,id);
   assert.equal(queued.dataset_revision,null);
+  assert.deepEqual(queued.input_revision,input);
   assert.equal(queued.jobs.length,1);
   assert.equal(queued.jobs[0].id,enqueued.job_id);
   assert.equal(queued.jobs[0].payload.dataset_id,good.id);
@@ -94,6 +116,11 @@ export async function verifyErtWorkflow({ a, b, aProject, bProject, request, ok,
   await request(b, "/api/runs/details?run_id=" + id, 404);
   console.log("PASS R09B atomic queue creation and dataset linkage");
 
+  // Original source replacement after queue creation must not alter the run.
+  const mutablePath = good.raw_uri.slice("supabase://datasets-raw/".length);
+  ok(await a.sdk.storage.from("datasets-raw").upload(mutablePath,new Blob(["replacement,not,original\n"]),
+    {contentType:"text/csv",upsert:true}),"Replace mutable source after enqueue");
+  assert.notEqual(sha256(await readSigned(a,"datasets-raw",mutablePath)),input.raw_sha256);
   await processQueuedRun(id);
   const done = await details(a,id);
   assert.equal(done.run.status,"succeeded", "Run did not succeed");
@@ -122,6 +149,9 @@ export async function verifyErtWorkflow({ a, b, aProject, bProject, request, ok,
   assert.equal(qc.metrics.valid_resistivity_count,5);
   assert.ok(Math.abs(qc.metrics.resistivity_stats.mean-17.76)<1e-6);
   assert.equal(qc.provenance.raw_sha256,sha256(fixture));
+  assert.equal(qc.provenance.input_revision_id,good.id);
+  assert.equal(qc.provenance.input_snapshot_uri,input.snapshot_uri);
+  assert.equal(qc.provenance.parser_contract_version,"ert-ingestion/v1");
   assert.equal(qc.provenance.normalized_sha256,normalized.normalized_dataset_sha256);
   assert.equal(qc.provenance.config_hash,done.run.config_hash);
   assert.equal(summary.metadata.dataset_id, good.id);
@@ -142,6 +172,7 @@ export async function verifyErtWorkflow({ a, b, aProject, bProject, request, ok,
   assert.ok(firstRevision, "Successful ERT run did not publish a QC revision");
   assert.equal(firstRevision.run_id,id);
   assert.equal(firstRevision.dataset_id,good.id);
+  assert.equal(firstRevision.input_revision_id,good.id);
   assert.equal(firstRevision.project_id,aProject.id);
   assert.equal(firstRevision.created_by,a.id);
   assert.equal(firstRevision.workspace_id,good.workspace_id);
@@ -212,19 +243,50 @@ export async function verifyErtWorkflow({ a, b, aProject, bProject, request, ok,
   const forged = ok(await a.sdk.from("datasets").insert({
     project_id:aProject.id, method:"ert", format:"csv", raw_uri:bDataset.raw_uri,
   }).select("id").single(), "Create synthetic invalid raw reference");
-  const forgedRun = await request(a,"/api/runs",201,{
+  await request(a,"/api/runs",400,{
     project_id:aProject.id,dataset_id:forged.id,workflow_name:"ert_qc",config:{},
   });
-  await processQueuedRun(forgedRun.run.id);
-  const denied = await details(a,forgedRun.run.id);
+  // Legacy direct row creation remains allowed but it cannot execute ERT QC.
+  const forgedRun = ok(await a.sdk.from("runs").insert({
+    project_id:aProject.id,dataset_id:forged.id,workflow_name:"ert_qc",
+    workflow_version:"ert_qc@0.1.0",config:{dataset_id:forged.id},config_hash:"a".repeat(64),status:"queued",
+  }).select("id,input_revision_id").single(),"Legacy forged run fixture");
+  assert.equal(forgedRun.input_revision_id,null);
+  ok(await a.sdk.from("jobs").insert({run_id:forgedRun.id,kind:"workflow",status:"queued",
+    payload:{workflow_name:"ert_qc",dataset_id:forged.id}}),"Legacy forged job fixture");
+  await processQueuedRun(forgedRun.id);
+  const denied = await details(a,forgedRun.id);
   assert.equal(denied.run.status,"failed");
   assert.equal(denied.jobs[0].status,"failed");
-  assert.match(denied.jobs[0].last_error,/outside the run owner scope/);
+  assert.match(denied.jobs[0].last_error,/requires a verified input revision/);
   assert.equal(denied.artifacts.length,0);
   assert.equal(denied.dataset_revision,null);
   const forgedAfter=(await request(a,"/api/datasets",200)).find(d=>d.id===forged.id);
   assertUnnormalizedDataset(forgedAfter);
   console.log("PASS R09B privileged worker rejects forged cross-tenant Storage reference");
+
+  // A privileged Storage administrator can damage physical bytes. Confirm
+  // that this is detected, rather than silently generating a new QC result.
+  for (const mode of ["corrupt","missing"]) {
+    const damaged = await register(a,aProject,fixture);
+    const queuedDamage = await request(a,"/api/runs",201,config(damaged,aProject));
+    const path = damaged.input_revision.snapshot_uri.slice("supabase://datasets-input/".length);
+    if (mode === "corrupt") {
+      ok(await admin.storage.from("datasets-input").upload(path,new Blob(["corrupt snapshot"]),
+        {contentType:"application/octet-stream",upsert:true}),"Corrupt isolated input fixture");
+    } else {
+      ok(await admin.storage.from("datasets-input").remove([path]),"Remove isolated input fixture");
+    }
+    await processQueuedRun(queuedDamage.run.id);
+    const stopped = await details(a,queuedDamage.run.id);
+    assert.equal(stopped.run.status,"failed");
+    assert.equal(stopped.jobs[0].status,"failed");
+    assert.match(stopped.jobs[0].last_error, mode === "corrupt" ? /hash or size mismatch/ : /Storage download failed/);
+    assert.equal(stopped.artifacts.length,0);
+    assert.equal(stopped.dataset_revision,null);
+    assertUnnormalizedDataset((await request(a,"/api/datasets",200)).find(d=>d.id===damaged.id));
+  }
+  console.log("PASS R09C.0B2 changed source does not change pinned processing; corrupted/missing snapshot fails closed");
 
   console.log("R09B.1 live integration groups passed: 6");
 

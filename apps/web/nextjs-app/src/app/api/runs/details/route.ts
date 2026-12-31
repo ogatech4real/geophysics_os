@@ -41,8 +41,14 @@ export async function GET(req: Request) {
 
   if (revisionErr) return NextResponse.json({ error: "Dataset revision lookup failed" }, { status: 500 });
 
+  const { data: inputRevision, error: inputErr } = run.input_revision_id
+    ? await supabase.from("dataset_input_revisions").select("*").eq("dataset_id", run.input_revision_id).single()
+    : { data: null, error: null };
+  if (inputErr) return NextResponse.json({ error: "Input revision lookup failed" }, { status: 500 });
+
   return NextResponse.json({
     run,
+    input_revision: inputRevision ?? null,
     dataset_revision: revision ?? null,
     jobs: jobs ?? [],
     artifacts: artifacts ?? [],

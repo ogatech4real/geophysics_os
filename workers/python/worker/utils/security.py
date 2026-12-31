@@ -8,7 +8,7 @@ import urllib.parse
 from typing import List
 
 # Allowed storage buckets (non-negotiable)
-ALLOWED_BUCKETS = ["datasets-raw", "datasets-norm", "artifacts"]
+ALLOWED_BUCKETS = ["datasets-raw", "datasets-norm", "artifacts", "datasets-input"]
 
 
 def validate_bucket(bucket: str) -> None:

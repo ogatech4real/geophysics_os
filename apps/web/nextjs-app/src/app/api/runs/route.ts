@@ -60,7 +60,16 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Dataset does not belong to project" }, { status: 400 });
     }
     // Registered metadata is authoritative, not caller-supplied configuration.
-    Object.assign(config, { method: dataset.method, format: dataset.format, raw_uri: dataset.raw_uri });
+    if (workflow_name === "ert_qc") {
+      const { data: input, error: inputError } = await supabase.from("dataset_input_revisions")
+        .select("dataset_id,method,format,snapshot_uri,raw_sha256").eq("dataset_id", dataset_id).maybeSingle();
+      if (inputError) return NextResponse.json({ error: "Input revision lookup failed" }, { status: 500 });
+      if (!input) return NextResponse.json({ error: "ERT QC requires a verified input revision; register the source again" }, { status: 400 });
+      Object.assign(config, { method: input.method, format: input.format, raw_uri: input.snapshot_uri,
+        input_revision_id: input.dataset_id, raw_sha256: input.raw_sha256 });
+    } else {
+      Object.assign(config, { method: dataset.method, format: dataset.format, raw_uri: dataset.raw_uri });
+    }
   }
 
   const { data, error } = await supabase.rpc("enqueue_workflow_run", {

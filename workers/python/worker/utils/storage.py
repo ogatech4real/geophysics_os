@@ -103,6 +103,9 @@ def upload_to_storage(
     """
     from ..errors import TransientError, PermanentError, classify_error
     
+    # Only the trusted registration endpoint writes scientific input snapshots.
+    if bucket == "datasets-input":
+        raise ValueError("Verified input snapshots are read-only for workflow writers")
     # Validate bucket
     validate_bucket(bucket)
     

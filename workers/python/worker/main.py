@@ -666,7 +666,7 @@ def _process_claimed_job(job, attempt, lease):
     try:
         run_row = select_one(
             "runs", {"id": run_id},
-            columns="id,workspace_id,created_by,workflow_name,workflow_version,config,config_hash,project_id,created_at,dataset_id",
+            columns="id,workspace_id,created_by,workflow_name,workflow_version,config,config_hash,project_id,created_at,dataset_id,input_revision_id",
         )
         if not run_row or not run_row.get("created_by") or not run_row.get("workspace_id"):
             raise PermanentError("Claimed run is missing or has no tenant ownership")

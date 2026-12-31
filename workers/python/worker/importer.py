@@ -85,10 +85,20 @@ def run_ingestion(input: IngestionInput) -> IngestionOutput:
         
         # 3. Compute raw dataset hash
         raw_sha256 = sha256_bytes(raw_bytes)
+        # Verified scientific inputs must match before any profiler, parser or
+        # optional external service sees the bytes.
+        if "expected_raw_sha256" in input or "expected_raw_size_bytes" in input:
+            if (raw_sha256 != input.get("expected_raw_sha256")
+                    or len(raw_bytes) != input.get("expected_raw_size_bytes")):
+                return IngestionOutput(
+                    raw_sha256=raw_sha256, normalized_bytes=b"", normalized_sha256="",
+                    canonical={}, detected={"method": "unknown", "format": "unknown"},
+                    status="failed", errors=["Verified input snapshot hash or size mismatch"],
+                )
         
         # 4. Detect format and method using new profiler
         # Extract filename from path for better detection
-        filename = raw_path.split("/")[-1] if "/" in raw_path else None
+        filename = input.get("source_filename") or (raw_path.split("/")[-1] if "/" in raw_path else None)
         
         # Use new file profiler (deterministic, supports Excel/JSON/etc)
         profile = profile_file(raw_bytes, filename=filename)
@@ -151,7 +161,7 @@ def run_ingestion(input: IngestionInput) -> IngestionOutput:
             parsing_error = e
             
             # If parsing fails and confidence is low, try AI fallback
-            if detected.get("confidence", 0.0) < 0.5:
+            if detected.get("confidence", 0.0) < 0.5 and not input.get("deterministic_only", False):
                 try:
                     from .parsers.ai_detector import detect_with_ai
                     import os

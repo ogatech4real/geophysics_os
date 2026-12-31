@@ -82,6 +82,12 @@ export async function POST(req: Request) {
       if (!artifact) {
         return NextResponse.json({ error: "Artifact not found" }, { status: 404 });
       }
+    } else if (bucket === "datasets-input") {
+      const { data: revision, error: revisionError } = await supabase
+        .from("dataset_input_revisions").select("dataset_id")
+        .eq("snapshot_uri", `supabase://datasets-input/${path}`).maybeSingle();
+      if (revisionError) return NextResponse.json({ error: "Input revision lookup failed" }, { status: 500 });
+      if (!revision) return NextResponse.json({ error: "Input revision not found" }, { status: 404 });
     } else if (bucket === "datasets-raw" || bucket === "datasets-norm") {
       const uri = `supabase://${bucket}/${path}`;
       // Historical attempt-scoped normalized objects remain readable through

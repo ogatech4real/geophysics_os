@@ -5,6 +5,7 @@ Uses the QC framework to compute metrics and generate plots.
 """
 
 import os
+import re
 import uuid
 from datetime import datetime, timezone
 from typing import Dict, Any
@@ -51,6 +52,8 @@ def handle_ert_qc(
     dataset_id = run_row.get("dataset_id")
     if not dataset_id:
         return failed("ERT QC requires a dataset linked to the run")
+    if run_row.get("input_revision_id") != dataset_id:
+        return failed("ERT QC requires a verified input revision")
     if payload.get("dataset_id") not in (None, dataset_id):
         return failed("Job dataset does not match run dataset")
     if payload.get("workflow_name") != run_row.get("workflow_name"):
@@ -66,13 +69,13 @@ def handle_ert_qc(
     from ..config import SUPABASE_URL, SERVICE_ROLE_KEY
     headers = {"apikey": SERVICE_ROLE_KEY, "Authorization": f"Bearer {SERVICE_ROLE_KEY}"}
     response = requests.get(
-        f"{SUPABASE_URL}/rest/v1/datasets",
+        f"{SUPABASE_URL}/rest/v1/dataset_input_revisions",
         params={
-            "id": f"eq.{dataset_id}",
+            "dataset_id": f"eq.{dataset_id}",
             "workspace_id": f"eq.{run_row['workspace_id']}",
             "created_by": f"eq.{user_id}",
             "project_id": f"eq.{run_row['project_id']}",
-            "select": "id,raw_uri,method,format",
+            "select": "dataset_id,snapshot_uri,raw_sha256,size_bytes,method,format,source_filename,registration_version",
             "limit": 1,
         },
         headers=headers, timeout=30,
@@ -80,26 +83,33 @@ def handle_ert_qc(
     response.raise_for_status()
     rows = response.json()
     if not rows:
-        return failed("Dataset not found in run project and tenant")
+        return failed("Input revision not found in run project and tenant")
     dataset_row = rows[0]
     if dataset_row.get("method") not in ("ert", "ert_ip"):
         return failed("Dataset method is not ERT/IP")
 
-    try:
-        raw_bucket, raw_path = parse_storage_uri(dataset_row["raw_uri"])
-        if raw_bucket != "datasets-raw" or not raw_path.startswith(user_id + "/"):
-            return failed("Dataset raw URI is outside the run owner scope")
-        if any(part in ("", ".", "..") for part in raw_path.split("/")) or "\\" in raw_path:
-            return failed("Dataset raw path is malformed")
-        validate_storage_operation(raw_bucket, raw_path, user_id)
-    except (ValueError, TypeError, KeyError, AttributeError):
-        return failed("Invalid dataset raw URI")
+    digest = dataset_row.get("raw_sha256")
+    size = dataset_row.get("size_bytes")
+    filename = dataset_row.get("source_filename")
+    if (dataset_row.get("dataset_id") != dataset_id
+            or dataset_row.get("registration_version") != "ert-input/v1"
+            or not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest)
+            or type(size) is not int or not 1 <= size <= 20 * 1024 * 1024
+            or not isinstance(filename, str) or not filename or "/" in filename or "\\" in filename
+            or filename in (".", "..")):
+        return failed("Invalid verified input revision")
+    expected_uri = f"supabase://datasets-input/{user_id}/{dataset_id}/{digest}/raw"
+    if dataset_row.get("snapshot_uri") != expected_uri:
+        return failed("Input snapshot URI is outside the run owner scope")
+    raw_bucket, raw_path = parse_storage_uri(expected_uri)
+    validate_storage_operation(raw_bucket, raw_path, user_id)
 
     ingestion_input = IngestionInput(
-        dataset_id=dataset_id, raw_uri=dataset_row["raw_uri"],
+        dataset_id=dataset_id, raw_uri=expected_uri,
         raw_bucket=raw_bucket, raw_path=raw_path, method=dataset_row["method"],
         format=dataset_row["format"], config=run_row.get("config") or {},
-        defer_normalized_upload=True,
+        defer_normalized_upload=True, expected_raw_sha256=digest,
+        expected_raw_size_bytes=size, source_filename=filename, deterministic_only=True,
     )
     ingestion_output = run_ingestion(ingestion_input)
     if ingestion_output["status"] != "succeeded":
@@ -122,6 +132,11 @@ def handle_ert_qc(
             "workflow_version": run_row.get("workflow_version") or "ert_qc@0.1.0",
             "engine_version": context.engine_version,
             "config_hash": run_row.get("config_hash", ""),
+            "input_revision_id": dataset_id,
+            "input_registration_version": dataset_row["registration_version"],
+            "input_snapshot_uri": expected_uri,
+            "parser_contract_version": "ert-ingestion/v1",
+            "canonical_schema_version": "ert-canonical/v1",
             "raw_sha256": ingestion_output["raw_sha256"],
             "normalized_sha256": ingestion_output["normalized_sha256"],
             "worker_id": WORKER_ID,
@@ -196,6 +211,7 @@ def handle_ert_qc(
                 "engine_version": context.engine_version,
                 "config_hash": run_row.get("config_hash", ""),
                 "dataset_id": dataset_id,
+                "input_revision_id": dataset_id,
                 "raw_sha256": ingestion_output["raw_sha256"],
                 "normalized_sha256": ingestion_output["normalized_sha256"],
                 "worker_id": WORKER_ID,

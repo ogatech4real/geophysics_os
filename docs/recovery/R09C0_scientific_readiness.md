@@ -157,3 +157,6 @@ No synthetic substitution for missing observed data; no claim of inversion
 success merely because a solver terminates. Only after those gates may a
 new versioned workflow be integrated into the existing leased publication
 path. No expansion to other methods until this ERT slice is proved.
+
+R09C.0B2 defines verified input registration and per-run source pinning in
+[R09C0B2_verified_input_revisions.md](R09C0B2_verified_input_revisions.md).

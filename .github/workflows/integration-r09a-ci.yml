@@ -148,7 +148,7 @@ jobs:
           versions = [f.name.split("_", 1)[0] for f in p.parent.joinpath("migrations").glob("*.sql")]
           assert all(re.fullmatch(r"\d+", v) for v in versions)
           assert len(set(versions)) == len(versions)
-          assert {f"{i:04d}" for i in range(1, 26)}.issubset(versions)
+          assert {f"{i:04d}" for i in range(1, 27)}.issubset(versions)
           pathlib.Path("expected_versions.txt").write_text("\n".join(sorted(versions)) + "\n")
           pathlib.Path(".r09a-disposable").touch()
           PY
@@ -174,6 +174,7 @@ jobs:
           "${local_psql[@]}" -f "$GITHUB_WORKSPACE/supabase/tests/r09b1_atomic_enqueue_contract.sql"
           "${local_psql[@]}" -f "$GITHUB_WORKSPACE/supabase/tests/r09b2a_atomic_lifecycle_contract.sql"
           "${local_psql[@]}" -f "$GITHUB_WORKSPACE/supabase/tests/r09b2b_leased_publication_contract.sql"
+          "${local_psql[@]}" -f "$GITHUB_WORKSPACE/supabase/tests/r09c0b2_verified_input_contract.sql"
 
       - name: Export disposable Auth and Storage configuration
         shell: bash
