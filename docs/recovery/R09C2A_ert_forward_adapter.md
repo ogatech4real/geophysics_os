@@ -112,3 +112,8 @@ noise sensitivity, nonuniqueness, regularisation, reconstruction limitations,
 mesh error and held-out prediction accuracy. No production inversion route,
 job, API, database migration or hosted Supabase change is authorised by this
 forward-only evidence.
+
+R09C.2A was accepted at `ce58122` (CI run `53009338273`).
+See [R09C.2B sensitivity and Jacobian qualification](R09C2B_ert_sensitivity_qualification.md)
+for the signed, uncertainty-weighted derivative contract. No inverse workflow
+is activated by these synthetic gates.

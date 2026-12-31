@@ -208,7 +208,11 @@ class ERTForwardProblem:
         if self._simulation is None:
             self._build_simulation()
         # Volt for a 1 A ordered current dipole is numerically transfer R.
-        solver_values = np.asarray(self._simulation.dpred(sigma))
+        return self._response(rho, self._simulation.dpred(sigma))
+
+    def _response(self, rho, solver_values) -> dict:
+        """Assemble the same signed prediction and provenance from solved fields."""
+        solver_values = np.asarray(solver_values)
         rows = self._package.observations.observations
         if solver_values.shape != (len(rows),) or not np.isrealobj(solver_values) or not np.all(np.isfinite(solver_values)):
             raise RuntimeError("Invalid backend response shape or non-finite/complex prediction")

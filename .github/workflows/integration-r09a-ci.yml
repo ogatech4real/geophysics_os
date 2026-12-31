@@ -55,7 +55,7 @@ jobs:
           retention-days: 14
 
   simpeg-forward-spike:
-    name: Isolated SimPEG forward feasibility and adapter qualification (Python 3.12)
+    name: Isolated SimPEG forward and sensitivity qualification (Python 3.12)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
@@ -89,6 +89,20 @@ jobs:
         run: |
           python -m benchmarks.r09c2a_forward_qualification > simpeg-forward-qualification.json || { cat simpeg-forward-qualification.json; exit 1; }
           cat simpeg-forward-qualification.json
+      - name: Qualify ERT Jacobian products, adjoint and whitened objective gradient
+        run: |
+          status=0
+          python -m benchmarks.r09c2b_sensitivity_qualification > simpeg-sensitivity-qualification.json || status=$?
+          python - <<'PY'
+          import json
+          with open("simpeg-sensitivity-qualification.json") as stream:
+              report = json.load(stream)
+          print(json.dumps({key: report[key] for key in (
+              "audit_revision", "metrics", "limits", "checks",
+              "synthetic_sensitivity_gate_passed", "field_inversion_qualified",
+              "elapsed_seconds")}, indent=2))
+          PY
+          exit "$status"
       - name: Retain candidate evidence and exact dependency resolution
         if: always()
         uses: actions/upload-artifact@v4
@@ -97,6 +111,7 @@ jobs:
           path: |
             engine/kernel/python/simpeg-forward-spike.json
             engine/kernel/python/simpeg-forward-qualification.json
+            engine/kernel/python/simpeg-sensitivity-qualification.json
             engine/kernel/python/simpeg-resolved-dependencies.txt
           if-no-files-found: ignore
           retention-days: 14
