@@ -9,6 +9,17 @@ begin
     or has_table_privilege('authenticated','public.dataset_input_revisions','INSERT,UPDATE,DELETE,TRUNCATE')
     or has_table_privilege('service_role','public.dataset_input_revisions','UPDATE,DELETE,TRUNCATE')
   then raise exception 'Unexpected input snapshot privileges'; end if;
+  -- Supabase Storage forbids direct SQL DELETE, including statements that
+  -- would match zero rows under RLS. Check the installed restriction here;
+  -- the real Storage API remove() + byte readback is tested in R09B.
+  if not exists (
+    select 1 from pg_policies
+    where schemaname='storage' and tablename='objects'
+      and policyname='geo_guard_input_delete'
+      and permissive='RESTRICTIVE' and cmd='DELETE'
+      and 'authenticated'::name=any(roles)
+      and qual='(bucket_id <> ''datasets-input''::text)'
+  ) then raise exception 'Missing or invalid input snapshot deletion guard'; end if;
 end;
 $$;
 insert into auth.users(id,instance_id,aud,role,email,created_at,updated_at) values
@@ -85,9 +96,9 @@ begin
     insert into storage.objects(bucket_id,name) values ('datasets-input','11000000-0000-4000-8000-000000000027/forged');
     raise exception 'Owner staged input';
   exception when insufficient_privilege then null; end;
-  delete from storage.objects where bucket_id='datasets-input';
-  get diagnostics n=row_count;
-  if n<>0 then raise exception 'Owner removed snapshot'; end if;
+  -- Do not issue SQL DELETE against Storage: even a no-op DELETE invokes
+  -- the native platform guard. The live SDK test attempts removal and checks
+  -- that the registered bytes are unchanged afterwards.
   update storage.objects set name=name||'.changed' where bucket_id='datasets-input';
   get diagnostics n=row_count;
   if n<>0 then raise exception 'Owner changed snapshot'; end if;
