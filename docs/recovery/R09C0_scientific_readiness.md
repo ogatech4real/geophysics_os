@@ -136,6 +136,8 @@ runtime. Repeat all four CI jobs before qualification of this forward spike.
 
 ## Next gate — R09C.0B
 
+R09C.0B is staged: [R09C.0B1 retains append-only QC publication revisions](R09C0B1_qc_publication_revisions.md); R09C.0B2 must still verify and pin raw input revisions.
+
 Design and enforce an append-only dataset revision contract before enabling
 any field inversion: registration/hash verification, immutable raw bytes,
 per-run pinned input revision and retained normalized object references,

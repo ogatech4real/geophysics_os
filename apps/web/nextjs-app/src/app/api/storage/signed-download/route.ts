@@ -83,21 +83,38 @@ export async function POST(req: Request) {
         return NextResponse.json({ error: "Artifact not found" }, { status: 404 });
       }
     } else if (bucket === "datasets-raw" || bucket === "datasets-norm") {
-      // Raw uploads are user/project/file, not necessarily user/dataset/file.
-      // Match the registered URI exactly using the caller's RLS-scoped client.
-      const column = bucket === "datasets-raw" ? "raw_uri" : "normalized_uri";
-      const { data: dataset, error: lookupError } = await supabase
-        .from("datasets")
-        .select("id")
-        .eq(column, `supabase://${bucket}/${path}`)
-        .limit(1)
-        .maybeSingle();
+      const uri = `supabase://${bucket}/${path}`;
+      // Historical attempt-scoped normalized objects remain readable through
+      // their exact committed revision, using the caller's RLS-scoped client.
+      // Legacy current pointers retain their original access contract.
+      let registered = false;
+      if (bucket === "datasets-norm") {
+        const { data: revision, error: revisionError } = await supabase
+          .from("dataset_qc_revisions")
+          .select("run_id")
+          .eq("normalized_uri", uri)
+          .maybeSingle();
 
-      if (lookupError) {
-        return NextResponse.json({ error: "Dataset lookup failed" }, { status: 500 });
+        if (revisionError) {
+          return NextResponse.json({ error: "Dataset revision lookup failed" }, { status: 500 });
+        }
+        registered = revision !== null;
       }
-      if (!dataset) {
-        return NextResponse.json({ error: "Dataset not found" }, { status: 404 });
+      if (!registered) {
+        const column = bucket === "datasets-raw" ? "raw_uri" : "normalized_uri";
+        const { data: dataset, error: lookupError } = await supabase
+          .from("datasets")
+          .select("id")
+          .eq(column, uri)
+          .limit(1)
+          .maybeSingle();
+
+        if (lookupError) {
+          return NextResponse.json({ error: "Dataset lookup failed" }, { status: 500 });
+        }
+        if (!dataset) {
+          return NextResponse.json({ error: "Dataset not found" }, { status: 404 });
+        }
       }
     }
 

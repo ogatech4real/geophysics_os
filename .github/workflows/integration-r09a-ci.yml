@@ -148,7 +148,7 @@ jobs:
           versions = [f.name.split("_", 1)[0] for f in p.parent.joinpath("migrations").glob("*.sql")]
           assert all(re.fullmatch(r"\d+", v) for v in versions)
           assert len(set(versions)) == len(versions)
-          assert {f"{i:04d}" for i in range(1, 25)}.issubset(versions)
+          assert {f"{i:04d}" for i in range(1, 26)}.issubset(versions)
           pathlib.Path("expected_versions.txt").write_text("\n".join(sorted(versions)) + "\n")
           pathlib.Path(".r09a-disposable").touch()
           PY

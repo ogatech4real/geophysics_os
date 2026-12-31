@@ -85,6 +85,7 @@ export async function verifyErtWorkflow({ a, b, aProject, bProject, request, ok,
   assert.equal(enqueued.run.status,"queued");
   assert.match(enqueued.run.config_hash,/^[a-f0-9]{64}$/);
   const queued = await details(a,id);
+  assert.equal(queued.dataset_revision,null);
   assert.equal(queued.jobs.length,1);
   assert.equal(queued.jobs[0].id,enqueued.job_id);
   assert.equal(queued.jobs[0].payload.dataset_id,good.id);
@@ -135,6 +136,62 @@ export async function verifyErtWorkflow({ a, b, aProject, bProject, request, ok,
   await request(b,"/api/storage/signed-download",400,{bucket:"datasets-norm",path:normalizedPath});
   console.log("PASS R09B QC metrics, provenance, three PNGs, and generated-output tenant isolation");
 
+  // R09C.0B1: normalized output belongs to its own successful run, not to
+  // the mutable latest-publication pointer on the logical dataset.
+  const firstRevision = done.dataset_revision;
+  assert.ok(firstRevision, "Successful ERT run did not publish a QC revision");
+  assert.equal(firstRevision.run_id,id);
+  assert.equal(firstRevision.dataset_id,good.id);
+  assert.equal(firstRevision.project_id,aProject.id);
+  assert.equal(firstRevision.created_by,a.id);
+  assert.equal(firstRevision.workspace_id,good.workspace_id);
+  assert.equal(firstRevision.attempt,1);
+  assert.equal(firstRevision.normalized_uri,normalized.normalized_uri);
+  assert.equal(firstRevision.raw_dataset_sha256,sha256(fixture));
+  assert.equal(firstRevision.normalized_dataset_sha256,sha256(canonicalBytes));
+  assert.equal(firstRevision.qc_summary_sha256,summary.content_sha256);
+  assert.equal(firstRevision.config_hash,done.run.config_hash);
+  assert.equal(firstRevision.workflow_version,done.run.workflow_version);
+  assert.equal(firstRevision.worker_version,done.run.worker_version);
+  assert.equal(firstRevision.engine_version,done.run.engine_version);
+  assert.ok(firstRevision.published_at);
+  assert.deepEqual(ok(await a.sdk.from("dataset_qc_revisions").select("*")
+    .eq("run_id",id).single(),"Read own revision"),firstRevision);
+  assert.deepEqual(ok(await b.sdk.from("dataset_qc_revisions").select("*")
+    .eq("run_id",id),"Foreign revision RLS"),[]);
+  assert.ok((await a.sdk.from("dataset_qc_revisions").update({worker_version:"forged"})
+    .eq("run_id",id)).error, "Browser modified immutable revision");
+  assert.ok((await a.sdk.from("dataset_qc_revisions").insert({...firstRevision,run_id:randomUUID()})).error,
+    "Browser inserted immutable revision");
+
+  const repeat = await request(a,"/api/runs",201,config(good,aProject));
+  await processQueuedRun(repeat.run.id);
+  const repeated = await details(a,repeat.run.id);
+  assert.equal(repeated.run.status,"succeeded");
+  const newRevision = repeated.dataset_revision;
+  assert.equal(newRevision.run_id,repeat.run.id);
+  assert.equal(newRevision.dataset_id,good.id);
+  assert.equal(newRevision.raw_dataset_sha256,firstRevision.raw_dataset_sha256);
+  assert.equal(newRevision.normalized_dataset_sha256,firstRevision.normalized_dataset_sha256);
+  assert.notEqual(newRevision.normalized_uri,firstRevision.normalized_uri);
+  assert.deepEqual((await details(a,id)).dataset_revision,firstRevision);
+  const latest = (await request(a,"/api/datasets",200)).find(d=>d.id===good.id);
+  assert.equal(latest.normalized_uri,newRevision.normalized_uri);
+  const both = ok(await a.sdk.from("dataset_qc_revisions").select("run_id,normalized_uri")
+    .eq("dataset_id",good.id),"List retained dataset revisions");
+  assert.equal(both.length,2);
+  assert.deepEqual(new Set(both.map(row=>row.run_id)),new Set([id,repeat.run.id]));
+  assert.ok((await readSigned(a,"datasets-norm",normalizedPath)).equals(canonicalBytes));
+  const oldDirect = ok(await a.sdk.storage.from("datasets-norm").download(normalizedPath),
+    "Read historical normalized object through Storage SDK");
+  assert.ok(Buffer.from(await oldDirect.arrayBuffer()).equals(canonicalBytes));
+  const newerPath = newRevision.normalized_uri.slice("supabase://datasets-norm/".length);
+  assert.equal(sha256(await readSigned(a,"datasets-norm",newerPath)),newRevision.normalized_dataset_sha256);
+  await request(b,"/api/storage/signed-download",400,{bucket:"datasets-norm",path:normalizedPath});
+  assert.ok((await b.sdk.storage.from("datasets-norm").createSignedUrl(normalizedPath,60)).error);
+  console.log("PASS R09C.0B1 two committed QC revisions, historical byte access, direct tenant RLS and write denial");
+
+
   // New top-level dataset ID path; malformed data must not produce success.
   const failed = await request(a,"/api/runs",201,{
     project_id:aProject.id,dataset_id:bad.id,workflow_name:"ert_qc",config:{},
@@ -145,6 +202,7 @@ export async function verifyErtWorkflow({ a, b, aProject, bProject, request, ok,
   assert.equal(failure.jobs[0].status,"failed");
   assert.match(failure.jobs[0].last_error,/Parsing failed:/);
   assert.equal(failure.artifacts.length,0);
+  assert.equal(failure.dataset_revision,null);
   const badAfter=(await request(a,"/api/datasets",200)).find(d=>d.id===bad.id);
   assertUnnormalizedDataset(badAfter);
   console.log("PASS R09B malformed file fails explicitly without false QC success");
@@ -163,6 +221,7 @@ export async function verifyErtWorkflow({ a, b, aProject, bProject, request, ok,
   assert.equal(denied.jobs[0].status,"failed");
   assert.match(denied.jobs[0].last_error,/outside the run owner scope/);
   assert.equal(denied.artifacts.length,0);
+  assert.equal(denied.dataset_revision,null);
   const forgedAfter=(await request(a,"/api/datasets",200)).find(d=>d.id===forged.id);
   assertUnnormalizedDataset(forgedAfter);
   console.log("PASS R09B privileged worker rejects forged cross-tenant Storage reference");
@@ -246,6 +305,11 @@ export async function verifyErtWorkflow({ a, b, aProject, bProject, request, ok,
   ok(await admin.storage.from("artifacts").upload(abandonedPath,new Blob([staged],{type:"application/json"}),
     {contentType:"application/json",upsert:false}),"Stage abandoned object");
   await request(a,"/api/storage/signed-download",404,{bucket:"artifacts",path:abandonedPath});
+  const abandonedNormPath = a.id+"/"+crashDataset.id+"/"+crashRun.run.id+"/attempt-1/"+sha256(staged)+"/normalized.json";
+  ok(await admin.storage.from("datasets-norm").upload(abandonedNormPath,new Blob([staged],{type:"application/json"}),
+    {contentType:"application/json",upsert:false}),"Stage abandoned normalized object");
+  await request(a,"/api/storage/signed-download",404,{bucket:"datasets-norm",path:abandonedNormPath});
+  assert.ok((await a.sdk.storage.from("datasets-norm").createSignedUrl(abandonedNormPath,60)).error);
   assert.ok((await a.sdk.storage.from("artifacts").createSignedUrl(abandonedPath,60)).error);
   ok(await admin.from("jobs").update({lease_expires_at:new Date(Date.now()-1000).toISOString()})
     .eq("id",crashed.id).select("id").single(),"Expire synthetic lease");
@@ -290,6 +354,13 @@ export async function verifyErtWorkflow({ a, b, aProject, bProject, request, ok,
   assert.equal(ok(await admin.rpc("publish_workflow_outputs",{...replay,p_dataset:{...replay.p_dataset,extra:true}}),
     "Changed manifest replay"),false);
   assert.equal((await details(a,crashRun.run.id)).artifacts.length,4);
+  const finalRevision = (await details(a,crashRun.run.id)).dataset_revision;
+  assert.equal(finalRevision.attempt,2);
+  assert.equal(finalRevision.normalized_uri,recoveredDataset.normalized_uri);
+  assert.deepEqual(ok(await a.sdk.from("dataset_qc_revisions").select("run_id")
+    .eq("run_id",crashRun.run.id),"Exact revision replay"),[{run_id:crashRun.run.id}]);
+  await request(a,"/api/storage/signed-download",404,{bucket:"datasets-norm",path:abandonedNormPath});
+  assert.ok((await a.sdk.storage.from("datasets-norm").createSignedUrl(abandonedNormPath,60)).error);
   console.log("PASS R09B.2B expired-lease recovery, abandoned object isolation, real attempt-2 output hashes and exact publication replay");
 
 }

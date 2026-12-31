@@ -14,6 +14,12 @@ begin
       raise exception 'Unexpected lease/publication grants';
     end if;
   end loop;
+  if not has_table_privilege('authenticated','public.dataset_qc_revisions','SELECT')
+    or has_table_privilege('anon','public.dataset_qc_revisions','SELECT')
+    or has_table_privilege('authenticated','public.dataset_qc_revisions','INSERT,UPDATE,DELETE,TRUNCATE')
+    or not has_table_privilege('service_role','public.dataset_qc_revisions','INSERT')
+    or has_table_privilege('service_role','public.dataset_qc_revisions','UPDATE,DELETE,TRUNCATE')
+  then raise exception 'Unexpected immutable QC revision grants'; end if;
 end;
 $test$;
 
@@ -50,6 +56,20 @@ end;
 $$;
 create trigger zzz_r09b2b_rollback before update on public.runs
 for each row execute function public.r09b2b_test_rollback();
+
+-- Force failure at the *last* publication write (after the run, job,
+-- dataset pointer and artifacts have been updated). It must roll all back.
+create function public.r09c0b1_test_revision_rollback() returns trigger
+language plpgsql set search_path=pg_catalog,pg_temp as $$
+begin
+  if current_setting('qa.r09c0b1_fail_revision',true)='on' then
+    raise check_violation using message='Synthetic QC revision rollback';
+  end if;
+  return new;
+end;
+$$;
+create trigger zzz_r09c0b1_revision_rollback before insert on public.dataset_qc_revisions
+for each row execute function public.r09c0b1_test_revision_rollback();
 
 set local role service_role;
 select set_config('request.jwt.claim.sub','',true);
@@ -113,7 +133,16 @@ begin
     if sqlerrm<>'Synthetic publication rollback' then raise; end if;
   end;
   perform set_config('qa.r09b2b_fail_publish','off',true);
-  if exists(select 1 from public.artifacts where run_id=r)
+  perform set_config('qa.r09c0b1_fail_revision','on',true);
+  begin
+    perform public.publish_workflow_outputs(j,'new',2,a,ds,'w','e');
+    raise exception 'Expected QC revision transaction failure';
+  exception when check_violation then
+    if sqlerrm<>'Synthetic QC revision rollback' then raise; end if;
+  end;
+  perform set_config('qa.r09c0b1_fail_revision','off',true);
+  if exists(select 1 from public.dataset_qc_revisions where run_id=r)
+    or exists(select 1 from public.artifacts where run_id=r)
     or exists(select 1 from public.datasets where id=d and normalized_uri<>'')
     or not exists(select 1 from public.jobs where id=j and status='running' and locked_by='new') then
     raise exception 'Publication rollback left partial state';
@@ -124,12 +153,106 @@ begin
     or public.publish_workflow_outputs(j,'other',2,a,ds,'w','e') then
     raise exception 'Manifest replay identity failed'; end if;
   if (select count(*) from public.artifacts where run_id=r)<>1
+    or (select count(*) from public.dataset_qc_revisions where run_id=r)<>1
+    or not exists(select 1 from public.dataset_qc_revisions q where q.run_id=r
+      and q.dataset_id=d and q.created_by=u::uuid and q.attempt=2
+      and q.raw_dataset_sha256=ds->>'raw_dataset_sha256'
+      and q.normalized_dataset_sha256=ds->>'normalized_dataset_sha256'
+      and q.normalized_uri=ds->>'normalized_uri' and q.qc_summary_sha256=repeat('a',64)
+      and q.worker_version='w' and q.engine_version='e')
     or not exists(select 1 from public.datasets where id=d and normalized_uri=ds->>'normalized_uri')
     or not exists(select 1 from public.jobs where id=j and status='succeeded'
       and locked_by is null and lease_expires_at is null and attempts=2)
     or not exists(select 1 from public.runs where id=r and status='succeeded' and finished_at is not null)
   then raise exception 'Atomic publication state incorrect'; end if;
-  raise notice 'PASS R09B2B lease renewal, expiry, delayed recovery, stale rejection, publication rollback and replay';
+  begin
+    update public.dataset_qc_revisions set worker_version='changed' where run_id=r;
+    raise exception 'Service role modified a published revision';
+  exception when insufficient_privilege then null; end;
+  begin
+    delete from public.dataset_qc_revisions where run_id=r;
+    raise exception 'Service role deleted a published revision';
+  exception when insufficient_privilege then null; end;
+  raise notice 'PASS R09B2B and R09C0B1 lease fencing, rollback of revision publication, replay and append-only revision grants';
+end;
+$test$;
+
+-- Publish a second successful QC run for the same logical dataset.
+-- The first object must remain readable after the compatibility pointer moves.
+reset role;
+set local role authenticated;
+select set_config('request.jwt.claim.sub','11000000-0000-4000-8000-000000000024',true);
+select set_config('request.jwt.claims','{"sub":"11000000-0000-4000-8000-000000000024","role":"authenticated"}',true);
+insert into public.runs(id,project_id,dataset_id,workflow_name,status) values
+ ('51000000-0000-4000-8000-000000000026','31000000-0000-4000-8000-000000000024',
+  '41000000-0000-4000-8000-000000000024','ert_qc','queued');
+insert into public.jobs(id,run_id,kind,status,payload) values
+ ('61000000-0000-4000-8000-000000000026','51000000-0000-4000-8000-000000000026',
+  'workflow','queued','{"workflow_name":"ert_qc"}');
+reset role;
+insert into storage.objects(bucket_id,name) values
+ ('artifacts','11000000-0000-4000-8000-000000000024/51000000-0000-4000-8000-000000000026/attempt-1/'||repeat('d',64)||'/summary.json'),
+ ('datasets-norm','11000000-0000-4000-8000-000000000024/41000000-0000-4000-8000-000000000024/51000000-0000-4000-8000-000000000026/attempt-1/'||repeat('b',64)||'/normalized.json');
+set local role authenticated;
+do $test$
+begin
+  if (select count(*) from public.dataset_qc_revisions)<>1
+    or (select count(*) from storage.objects where bucket_id='datasets-norm')<>1
+  then raise exception 'Unpublished normalized revision became readable'; end if;
+end;
+$test$;
+reset role;
+set local role service_role;
+select set_config('request.jwt.claim.sub','',true);
+select set_config('request.jwt.claims','{"role":"service_role"}',true);
+do $test$
+declare
+  j constant uuid:='61000000-0000-4000-8000-000000000026';
+  r constant uuid:='51000000-0000-4000-8000-000000000026';
+  d constant uuid:='41000000-0000-4000-8000-000000000024';
+  u constant text:='11000000-0000-4000-8000-000000000024';
+  c record; a jsonb; ds jsonb;
+begin
+  select * into c from public.lock_next_job('revision-worker');
+  if c.id is distinct from j or c.attempts<>1 then raise exception 'Revision claim failed'; end if;
+  a:=jsonb_build_array(jsonb_build_object('type','qc_summary','path',
+    u||'/'||r||'/attempt-1/'||repeat('d',64)||'/summary.json',
+    'content_sha256',repeat('d',64),'metadata','{}'::jsonb));
+  ds:=jsonb_build_object('id',d,'raw_dataset_sha256',repeat('c',64),
+    'normalized_dataset_sha256',repeat('b',64),'normalized_uri',
+    'supabase://datasets-norm/'||u||'/'||d||'/'||r||'/attempt-1/'||repeat('b',64)||'/normalized.json');
+  if not public.publish_workflow_outputs(j,'revision-worker',1,a,ds,'w','e')
+    or not public.publish_workflow_outputs(j,'revision-worker',1,a,ds,'w','e')
+  then raise exception 'Second revision publication/replay failed'; end if;
+  if (select count(*) from public.dataset_qc_revisions where dataset_id=d)<>2
+    or not exists(select 1 from public.datasets where id=d and normalized_uri=ds->>'normalized_uri')
+  then raise exception 'Two-revision publication or latest pointer failed'; end if;
+end;
+$test$;
+reset role;
+set local role authenticated;
+select set_config('request.jwt.claim.sub','11000000-0000-4000-8000-000000000024',true);
+select set_config('request.jwt.claims','{"sub":"11000000-0000-4000-8000-000000000024","role":"authenticated"}',true);
+do $test$
+begin
+  if (select count(*) from public.dataset_qc_revisions)<>2
+    or (select count(*) from storage.objects where bucket_id='datasets-norm')<>2
+  then raise exception 'Historical normalized revision not retained or readable'; end if;
+end;
+$test$;
+reset role;
+insert into auth.users(id,instance_id,aud,role,email,created_at,updated_at)
+values ('12000000-0000-4000-8000-000000000024','00000000-0000-0000-0000-000000000000',
+  'authenticated','authenticated','geophos-r09c0b1-foreign@example.invalid',now(),now());
+set local role authenticated;
+select set_config('request.jwt.claim.sub','12000000-0000-4000-8000-000000000024',true);
+select set_config('request.jwt.claims','{"sub":"12000000-0000-4000-8000-000000000024","role":"authenticated"}',true);
+do $test$
+begin
+  if exists(select 1 from public.dataset_qc_revisions)
+    or exists(select 1 from storage.objects where bucket_id='datasets-norm')
+  then raise exception 'Foreign tenant saw QC revisions or normalized objects'; end if;
+  raise notice 'PASS R09C0B1 two QC publications, historical access and cross-tenant denial';
 end;
 $test$;
 

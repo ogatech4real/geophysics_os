@@ -28,17 +28,22 @@ export async function GET(req: Request) {
   if (runErr) return NextResponse.json({ error: "Run lookup failed" }, { status: 500 });
   if (!run) return NextResponse.json({ error: "Run not found" }, { status: 404 });
 
-  // Fetch jobs + artifacts
-  const [{ data: jobs, error: jobsErr }, { data: artifacts, error: artErr }] = await Promise.all([
+  // Never derive this run's normalized file from the dataset's latest pointer.
+  const [{ data: jobs, error: jobsErr }, { data: artifacts, error: artErr },
+    { data: revision, error: revisionErr }] = await Promise.all([
     supabase.from("jobs").select("*").eq("run_id", run_id).order("created_at", { ascending: false }),
     supabase.from("artifacts").select("*").eq("run_id", run_id).order("created_at", { ascending: false }),
+    supabase.from("dataset_qc_revisions").select("*").eq("run_id", run_id).maybeSingle(),
   ]);
 
   if (jobsErr) return NextResponse.json({ error: jobsErr.message }, { status: 500 });
   if (artErr) return NextResponse.json({ error: artErr.message }, { status: 500 });
 
+  if (revisionErr) return NextResponse.json({ error: "Dataset revision lookup failed" }, { status: 500 });
+
   return NextResponse.json({
     run,
+    dataset_revision: revision ?? null,
     jobs: jobs ?? [],
     artifacts: artifacts ?? [],
   });
