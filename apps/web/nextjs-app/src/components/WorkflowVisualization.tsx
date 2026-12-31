@@ -58,8 +58,8 @@ export function WorkflowVisualization() {
           strokeWidth="2"
           fill="none"
           strokeDasharray="5,5"
-          initial={{ pathLength: 0, opacity: 0 }}
-          animate={{ pathLength: 1, opacity: 1 }}
+          initial={{ strokeDashoffset: "10", opacity: 0 }}
+          animate={{ strokeDashoffset: "0", opacity: 1 }}
           transition={{ duration: 2, ease: "easeInOut" }}
         />
         {/* Animated dots along path */}

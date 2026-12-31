@@ -47,7 +47,7 @@ export default function LoginClient() {
   return (
     <NeonCard title="Sign in to Geophysics OS">
       <p className="text-sm text-white/70">
-        Enter your email to continue. We'll send you a secure link—no password needed.
+        Enter your email to continue. We&apos;ll send you a secure link—no password needed.
       </p>
 
       <div className="mt-5">

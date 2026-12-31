@@ -38,7 +38,7 @@ export default function MagneticsPage() {
 
           <ScientificCard title="Physical Principle">
             <p className="text-sm text-white/70 leading-relaxed">
-              Magnetic surveys measure perturbations ΔB in Earth's magnetic field caused by subsurface magnetization M. In the induced-only approximation, M=κ H0 where κ is susceptibility and H0 is the ambient field; then ΔB can be computed from volume integrals of dipole contributions. Inversion estimates κ(x) (or magnetization) that matches observed total-field anomalies, with regularization due to non-uniqueness. Assumptions: induced-only unless remanence is explicitly modeled; correct field direction/declination/inclination; data leveling matters.
+              Magnetic surveys measure perturbations ΔB in Earth&apos;s magnetic field caused by subsurface magnetization M. In the induced-only approximation, M=κ H0 where κ is susceptibility and H0 is the ambient field; then ΔB can be computed from volume integrals of dipole contributions. Inversion estimates κ(x) (or magnetization) that matches observed total-field anomalies, with regularization due to non-uniqueness. Assumptions: induced-only unless remanence is explicitly modeled; correct field direction/declination/inclination; data leveling matters.
             </p>
           </ScientificCard>
         </div>

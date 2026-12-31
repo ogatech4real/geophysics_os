@@ -38,7 +38,7 @@ export default function SeismicPage() {
                 <strong className="text-white/90">Outputs:</strong> 2D velocity section, ray coverage, observed vs predicted, residual maps.
               </div>
               <div className="pt-2 border-t border-white/10">
-                <strong className="text-white/90">Note:</strong> "2.5D compilation" is a separate workflow for multi-line surveys (not true 3D inversion).
+                <strong className="text-white/90">Note:</strong> &quot;2.5D compilation&quot; is a separate workflow for multi-line surveys (not true 3D inversion).
               </div>
             </div>
           </ScientificCard>

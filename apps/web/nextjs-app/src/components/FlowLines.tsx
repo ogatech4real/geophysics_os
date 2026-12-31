@@ -34,8 +34,8 @@ export function FlowLines({ direction = "diagonal", count = 3 }: FlowLinesProps)
             strokeWidth="0.5"
             fill="none"
             strokeDasharray="2,4"
-            initial={{ pathLength: 0, opacity: 0 }}
-            animate={{ pathLength: 1, opacity: 1 }}
+            initial={{ strokeDashoffset: "6", opacity: 0 }}
+            animate={{ strokeDashoffset: "0", opacity: 1 }}
             transition={{
               duration: 3,
               delay: path.delay,

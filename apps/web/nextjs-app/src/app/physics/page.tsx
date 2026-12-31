@@ -252,16 +252,16 @@ export default function PhysicsPage() {
                                 <>Seismic refraction uses first-arrival travel times t(s,r) between a source s and receiver r to infer subsurface velocity v(x,z). Travel time satisfies the Eikonal equation |∇T|=1/v, where T is the travel-time field. We solve T using FMM (per source) and predict first arrivals by sampling T at receiver positions. Because ray paths bend with velocity, inversion is nonlinear: we iteratively update slowness s(x)=1/v(x). Sensitivities are computed by backtracing rays from receivers to the source along -∇T and accumulating path lengths per cell to form a sparse Jacobian. Assumptions: high-frequency (ray) approximation, first arrivals reliably picked, and results are 2D unless explicitly compiled as 2.5D from multiple 2D lines.</>
                               )}
                               {method.id === "gpr" && (
-                                <>GPR transmits EM pulses and records reflected waveforms versus time, producing a radargram A(x,t). Reflections occur at contrasts in dielectric permittivity ε_r (and conductivity), which control wave velocity v≈c/√ε_r and attenuation. Processing removes instrument/low-frequency drift (dewow), applies time-zero correction, bandpass filtering, and gain to compensate attenuation. Time-to-depth conversion uses z = (v t)/2 for constant velocity or an integrated layered velocity model. Assumptions: velocity model quality dominates depth accuracy; strong conductive losses limit penetration; 3D 'volumes' are produced by stacking gridded profiles (time-slice processing), not by 3D inversion.</>
+                                <>GPR transmits EM pulses and records reflected waveforms versus time, producing a radargram A(x,t). Reflections occur at contrasts in dielectric permittivity ε_r (and conductivity), which control wave velocity v≈c/√ε_r and attenuation. Processing removes instrument/low-frequency drift (dewow), applies time-zero correction, bandpass filtering, and gain to compensate attenuation. Time-to-depth conversion uses z = (v t)/2 for constant velocity or an integrated layered velocity model. Assumptions: velocity model quality dominates depth accuracy; strong conductive losses limit penetration; 3D &apos;volumes&apos; are produced by stacking gridded profiles (time-slice processing), not by 3D inversion.</>
                               )}
                               {method.id === "magnetics" && (
-                                <>Magnetic surveys measure perturbations ΔB in Earth's magnetic field caused by subsurface magnetization M. In the induced-only approximation, M=κ H0 where κ is susceptibility and H0 is the ambient field; then ΔB can be computed from volume integrals of dipole contributions. Inversion estimates κ(x) (or magnetization) that matches observed total-field anomalies, with regularization due to non-uniqueness. Assumptions: induced-only unless remanence is explicitly modeled; correct field direction/declination/inclination; data leveling matters.</>
+                                <>Magnetic surveys measure perturbations ΔB in Earth&apos;s magnetic field caused by subsurface magnetization M. In the induced-only approximation, M=κ H0 where κ is susceptibility and H0 is the ambient field; then ΔB can be computed from volume integrals of dipole contributions. Inversion estimates κ(x) (or magnetization) that matches observed total-field anomalies, with regularization due to non-uniqueness. Assumptions: induced-only unless remanence is explicitly modeled; correct field direction/declination/inclination; data leveling matters.</>
                               )}
                               {method.id === "gravity" && (
-                                <>Gravity surveys measure variations in the gravitational acceleration g caused by subsurface density contrasts Δρ. The anomaly at observation point r is g(r)=G∫_V Δρ(r') (r-r')/|r-r'|^3 dV' (component form), with G the gravitational constant. Inversion estimates Δρ in a voxel/mesh that reproduces observed anomalies, typically with strong regularization because gravity is non-unique. Assumptions: small anomalies, correct topography/terrain corrections if applied, and non-uniqueness managed by priors and constraints.</>
+                                <>Gravity surveys measure variations in the gravitational acceleration g caused by subsurface density contrasts Δρ. The anomaly at observation point r is g(r)=G∫_V Δρ(r&apos;) (r-r&apos;)/|r-r&apos;|^3 dV&apos; (component form), with G the gravitational constant. Inversion estimates Δρ in a voxel/mesh that reproduces observed anomalies, typically with strong regularization because gravity is non-unique. Assumptions: small anomalies, correct topography/terrain corrections if applied, and non-uniqueness managed by priors and constraints.</>
                               )}
                               {method.id === "em" && (
-                                <>EM methods measure the frequency- or time-domain response of the subsurface to EM excitation, governed by Maxwell's equations. True 2D/3D EM requires solving Maxwell's equations in heterogeneous media (frequency- or time-domain) with appropriate boundary conditions and meshing. The current implementation is strictly 1D layered (Earth varies only with depth), which enables fast forward modeling and inversion for layered conductivity. Assumptions: lateral homogeneity; results are not valid for 2D/3D structures; no 2D/3D Maxwell solver is implemented.</>
+                                <>EM methods measure the frequency- or time-domain response of the subsurface to EM excitation, governed by Maxwell&apos;s equations. True 2D/3D EM requires solving Maxwell&apos;s equations in heterogeneous media (frequency- or time-domain) with appropriate boundary conditions and meshing. The current implementation is strictly 1D layered (Earth varies only with depth), which enables fast forward modeling and inversion for layered conductivity. Assumptions: lateral homogeneity; results are not valid for 2D/3D structures; no 2D/3D Maxwell solver is implemented.</>
                               )}
                             </p>
                           </div>
@@ -277,7 +277,7 @@ export default function PhysicsPage() {
                                 where u is displacement, c is velocity, t is time</>
                               )}
                               {method.id === "gpr" && (
-                                <>Maxwell's equations (quasi-static approximation)<br />
+                                <>Maxwell&apos;s equations (quasi-static approximation)<br />
                                 ∇ × E = -∂B/∂t, ∇ × H = J + ∂D/∂t</>
                               )}
                               {method.id === "magnetics" && (
@@ -285,11 +285,11 @@ export default function PhysicsPage() {
                                 where B_total includes anomaly from subsurface magnetization</>
                               )}
                               {method.id === "gravity" && (
-                                <>Δg = G ∫∫∫ (ρ(r') / |r - r'|²) dV'<br />
+                                <>Δg = G ∫∫∫ (ρ(r&apos;) / |r - r&apos;|²) dV&apos;<br />
                                 where G is gravitational constant, ρ is density</>
                               )}
                               {method.id === "em" && (
-                                <>Maxwell's equations (frequency domain)<br />
+                                <>Maxwell&apos;s equations (frequency domain)<br />
                                 ∇ × E = -iωμH, ∇ × H = (σ + iωε)E</>
                               )}
                             </p>

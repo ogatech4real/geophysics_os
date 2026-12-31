@@ -38,7 +38,7 @@ export default function GravityPage() {
 
           <ScientificCard title="Physical Principle">
             <p className="text-sm text-white/70 leading-relaxed">
-              Gravity surveys measure variations in the gravitational acceleration g caused by subsurface density contrasts Δρ. The anomaly at observation point r is g(r)=G∫_V Δρ(r') (r-r')/|r-r'|^3 dV' (component form), with G the gravitational constant. Inversion estimates Δρ in a voxel/mesh that reproduces observed anomalies, typically with strong regularization because gravity is non-unique. Assumptions: small anomalies, correct topography/terrain corrections if applied, and non-uniqueness managed by priors and constraints.
+              Gravity surveys measure variations in the gravitational acceleration g caused by subsurface density contrasts Δρ. The anomaly at observation point r is g(r)=G∫_V Δρ(r&apos;) (r-r&apos;)/|r-r&apos;|^3 dV&apos; (component form), with G the gravitational constant. Inversion estimates Δρ in a voxel/mesh that reproduces observed anomalies, typically with strong regularization because gravity is non-unique. Assumptions: small anomalies, correct topography/terrain corrections if applied, and non-uniqueness managed by priors and constraints.
             </p>
           </ScientificCard>
         </div>

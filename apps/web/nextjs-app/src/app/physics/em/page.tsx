@@ -39,7 +39,7 @@ export default function EMPage() {
 
           <ScientificCard title="Physical Principle">
             <p className="text-sm text-white/70 leading-relaxed">
-              EM methods measure the frequency- or time-domain response of the subsurface to EM excitation, governed by Maxwell's equations. True 2D/3D EM requires solving Maxwell's equations in heterogeneous media (frequency- or time-domain) with appropriate boundary conditions and meshing. The current implementation is strictly 1D layered (Earth varies only with depth), which enables fast forward modeling and inversion for layered conductivity. Assumptions: lateral homogeneity; results are not valid for 2D/3D structures; no 2D/3D Maxwell solver is implemented.
+              EM methods measure the frequency- or time-domain response of the subsurface to EM excitation, governed by Maxwell&apos;s equations. True 2D/3D EM requires solving Maxwell&apos;s equations in heterogeneous media (frequency- or time-domain) with appropriate boundary conditions and meshing. The current implementation is strictly 1D layered (Earth varies only with depth), which enables fast forward modeling and inversion for layered conductivity. Assumptions: lateral homogeneity; results are not valid for 2D/3D structures; no 2D/3D Maxwell solver is implemented.
             </p>
           </ScientificCard>
 

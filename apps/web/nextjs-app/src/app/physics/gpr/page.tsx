@@ -42,7 +42,7 @@ export default function GPRPage() {
 
           <ScientificCard title="Physical Principle">
             <p className="text-sm text-white/70 leading-relaxed">
-              GPR transmits EM pulses and records reflected waveforms versus time, producing a radargram A(x,t). Reflections occur at contrasts in dielectric permittivity ε_r (and conductivity), which control wave velocity v≈c/√ε_r and attenuation. Processing removes instrument/low-frequency drift (dewow), applies time-zero correction, bandpass filtering, and gain to compensate attenuation. Time-to-depth conversion uses z = (v t)/2 for constant velocity or an integrated layered velocity model. Assumptions: velocity model quality dominates depth accuracy; strong conductive losses limit penetration; 3D 'volumes' are produced by stacking gridded profiles (time-slice processing), not by 3D inversion.
+              GPR transmits EM pulses and records reflected waveforms versus time, producing a radargram A(x,t). Reflections occur at contrasts in dielectric permittivity ε_r (and conductivity), which control wave velocity v≈c/√ε_r and attenuation. Processing removes instrument/low-frequency drift (dewow), applies time-zero correction, bandpass filtering, and gain to compensate attenuation. Time-to-depth conversion uses z = (v t)/2 for constant velocity or an integrated layered velocity model. Assumptions: velocity model quality dominates depth accuracy; strong conductive losses limit penetration; 3D &apos;volumes&apos; are produced by stacking gridded profiles (time-slice processing), not by 3D inversion.
             </p>
           </ScientificCard>
 
