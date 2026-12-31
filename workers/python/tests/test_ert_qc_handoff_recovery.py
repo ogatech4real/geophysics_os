@@ -43,6 +43,11 @@ def test_real_ingestion_and_qc_with_mocked_storage():
     qc = json.loads(summary["bytes"])
     assert qc["provenance"]["input_revision_id"] == run["dataset_id"]
     assert qc["provenance"]["input_snapshot_uri"] == row["snapshot_uri"]
+    assert qc["scientific_readiness"]["status"] == "qc_only"
+    assert qc["scientific_readiness"]["required_observation_schema"] == "ert-observations/v1"
+    assert qc["scientific_readiness"]["observation_contract_qualified"] is False
+    assert qc["scientific_readiness"]["field_inversion_qualified"] is False
+    assert summary["metadata"]["scientific_readiness"] == qc["scientific_readiness"]
     assert qc["metrics"]["measurement_count"] == 5
     assert qc["metrics"]["valid_resistivity_count"] == 5
     assert abs(qc["metrics"]["resistivity_stats"]["mean"] - 17.76) < 1e-6

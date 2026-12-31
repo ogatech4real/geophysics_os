@@ -160,3 +160,10 @@ path. No expansion to other methods until this ERT slice is proved.
 
 R09C.0B2 defines verified input registration and per-run source pinning in
 [R09C0B2_verified_input_revisions.md](R09C0B2_verified_input_revisions.md).
+
+R09C.0B2A was validated on commit
+`2f2981dfcf287fa8b5056563c8a79f37681760c1` (GitHub Actions run
+52994958277). R09C.1A introduces the bounded
+[ERT observation contract and weighting rules](R09C1A_ert_observation_contract.md).
+It deliberately does not enable field inversion or treat legacy QC as
+scientifically qualified.

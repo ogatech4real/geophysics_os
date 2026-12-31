@@ -174,7 +174,17 @@ def handle_ert_qc(
                     "units": survey.get("units", "m"),
                 }
 
+        # Legacy CSV/Excel canonical QC is not a solver-facing observation contract.
+        # Verified input bytes and a successful QC run do not prove scientific admission.
+        readiness = {
+            "status": "qc_only",
+            "required_observation_schema": "ert-observations/v1",
+            "observation_contract_qualified": False,
+            "field_inversion_qualified": False,
+            "reason": "Legacy QC canonical data has not passed the explicit electrode, units and uncertainty contract.",
+        }
         qc_summary = {
+            "scientific_readiness": readiness,
             "method": qc_metrics.method,
             "format": qc_metrics.format,
             "detected": qc_metrics.detected,
@@ -206,6 +216,7 @@ def handle_ert_qc(
             metadata={
                 "content_type": "application/json",
                 "bytes": len(qc_summary_bytes),
+                "scientific_readiness": readiness,
                 "workflow_name": run_row.get("workflow_name", "ert_qc"),
                 "workflow_version": run_row.get("workflow_version") or "ert_qc@0.1.0",
                 "engine_version": context.engine_version,

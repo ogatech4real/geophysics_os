@@ -145,6 +145,11 @@ export async function verifyErtWorkflow({ a, b, aProject, bProject, request, ok,
   const summaryBytes = await readSigned(a,"artifacts",summary.path);
   assert.equal(sha256(summaryBytes),summary.content_sha256);
   const qc = JSON.parse(summaryBytes);
+  assert.equal(qc.scientific_readiness.status,"qc_only");
+  assert.equal(qc.scientific_readiness.required_observation_schema,"ert-observations/v1");
+  assert.equal(qc.scientific_readiness.observation_contract_qualified,false);
+  assert.equal(qc.scientific_readiness.field_inversion_qualified,false);
+  assert.deepEqual(summary.metadata.scientific_readiness,qc.scientific_readiness);
   assert.equal(qc.metrics.measurement_count,5);
   assert.equal(qc.metrics.valid_resistivity_count,5);
   assert.ok(Math.abs(qc.metrics.resistivity_stats.mean-17.76)<1e-6);
