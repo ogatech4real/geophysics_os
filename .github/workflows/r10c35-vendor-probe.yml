@@ -18,9 +18,17 @@ jobs:
   public-vendor-probe:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    env:
-      EVIDENCE: ${{ runner.temp }}/geophos-vendor-probe
     steps:
+      # The runner context is unavailable at jobs.<job_id>.env evaluation.
+      # Initialize only after the runner starts; GITHUB_ENV serves later steps.
+      - name: Initialize disposable probe evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/geophos-vendor-probe"
+          mkdir -p "$evidence"
+          printf 'EVIDENCE=%s\n' "$evidence" >> "$GITHUB_ENV"
+          printf 'source_revision=%s\n' "$GITHUB_SHA" > "$evidence/probe-started.txt"
       - uses: actions/checkout@v4
         with:
           persist-credentials: false

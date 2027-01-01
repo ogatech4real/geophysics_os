@@ -183,8 +183,10 @@ scientific scope change.
 - Independent final-runtime metadata, lock and complete Trivy package inventory must agree exactly. Reject duplicate names, missing/extra packages and targeted recurrence; retain all raw findings, dpkg binary/source evidence, eleven targeted Python observations, UNKNOWN, HIGH/CRITICAL and all historical vendor holds. Non-zero web audit blocks clearance.
 - Revalidate all seven jobs, 27 migrations, actual image health/identity and hardening, web/browser integration, capacity, fault recovery, tenant fencing and batch acceptance. Index v5 and disposition v4; no hosted staging or archive retention unless the unwaived technical gate clears.
 
-## R10C3.5 separate public vendor probe (pending CI)
+## R10C3.5.1 separate public vendor probe (CI #34 canonical accepted; probe did not start)
 
 - Keep canonical Ubuntu worker, runtime locks, migration, scanner and authorization code unchanged.
 - Pull publicly, resolve exact Wolfi base digest, install signed official packages, retain complete base and probe APK metadata and image/archive identity. Check every target-origin member against its reviewed upstream fixed minimum, actual Python 3.12 SQLite linkage, full unfiltered scan and historical advisory recurrence. Reject missing, duplicate, mismatched or incomplete OS inventory; UNKNOWN/HIGH/CRITICAL or historical recurrence blocks the isolated probe.
 - The probe has no application code, Supabase, provider credentials, image publication, or staging authority. Record the vendor seed-wheel dependency and other findings; separately qualify a final worker only after reviewing all 17 historical advisories and ensuring no build-tool leakage. A passing probe is package evidence only.
+
+- R10C3.5.1 regression: runner context must be absent from the probe job-level environment. First runner step initializes the disposable evidence directory via RUNNER_TEMP and exports it via GITHUB_ENV. Require actual probe image/scan evidence before further runtime decisions. Reject util-linux 2.42.3 even if it is the intermediate upstream fix; conservative minimum 2.42.4.

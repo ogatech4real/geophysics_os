@@ -10,12 +10,14 @@ import sys
 from release_security import baseline_findings, read_json, sha256, require, SecurityContractError
 
 # Debian and upstream advisories independently identify these upstream fixes.
+# Require util-linux 2.42.4 conservatively: Ubuntu vendor notes distinguish
+# the incomplete earlier fix on the legacy bind-source path.
 # This test applies only to the official signed Wolfi package transaction,
 # not arbitrary version strings in another distribution.
 TARGETS = {
     "CVE-2026-159452": ("sqlite-libs", "sqlite", (3, 55, 0)),
     "CVE-2026-54369": ("libacl1", "acl", (2, 4, 0)),
-    "CVE-2026-78410": ("libmount", "util-linux", (2, 42, 3)),
+    "CVE-2026-78410": ("libmount", "util-linux", (2, 42, 4)),
 }
 SEVERITIES = ("UNKNOWN", "LOW", "MEDIUM", "HIGH", "CRITICAL")
 BASE = re.compile(r"cgr\.dev/chainguard/wolfi-base@sha256:[0-9a-f]{64}")

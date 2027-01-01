@@ -4,13 +4,21 @@
 
 Revision `c971c161d2b3493f6a2fd4281a2a8ed9fc303728`; run 53201963620, seven jobs successful; artifact 18427256688, ZIP SHA-256 `7a6fd5806a2510932a70e9249789831ae272b1ddecce91ba4f5c037c713210f3`. All 19 indexed file hashes, 37 tracked-source hashes and 27 migration hashes independently verified; security disposition rebuilt exactly from raw evidence. Image ID `sha256:9211e2a82e32b3ce897f4740e0722cae54ff5f69ee8fc2ad0a4fe305b7a4d51c`. 43/43 installed/scanned Python packages, 105 OS packages, all 92 base retained. 0 critical, high or unknown; 38 medium and five low observations. Pillow 13.0.0 CVE-2026-137940 is the one Python medium observation, no fix reported by CI. All eleven targeted Python advisories not reported; web audit zero. Twelve operational and three batch verified jobs; eight-job capacity 8.309 seconds with two workers. Historical vendor dispositions: eleven fixed minima verified, three not affected, three holds. No retained image archive. No field inversion, hosted staging, public release, security clearance or deployment authorized.
 
+## CI #34 and isolated probe startup correction (R10C3.5.1)
+
+Canonical commit `cc565cb7b2dbcfd269673ac9899a29328cdf19bd`, run 53204621147, seven jobs passed; artifact 18427438853 and ZIP SHA-256 `a51b8e696eccc09d28c99a9f93509ae3cc553b4ea891f5d7f4303ec0808586de`. All 19 indexed evidence hashes, 37 tracked-source hashes and 27 migration hashes verified; complete security disposition independently rebuilt. The 43 Python distributions and 105 OS packages reconcile, all 92 base packages preserved; zero CRITICAL/HIGH/UNKNOWN, 38 MEDIUM, 5 LOW. Twelve operational and three batch verified jobs, eight-job capacity 6.197 seconds; three vendor holds, no candidate archive.
+
+Separate run 53204619511 (workflow attempt #1) concluded failure with zero jobs and no artifacts. The workflow definition references runner.temp in job-level env, outside the allowed contexts documented at https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#context-availability. This identifies a startup-definition error consistent with the observed failure; no package transaction or scan took place. Initialize the evidence path in the first runner step using RUNNER_TEMP and GITHUB_ENV, and retain the initial revision marker with the partial evidence. The existing step-level artifact path is permitted. No change to canonical worker or its security policy.
+
+Rechecked the three Ubuntu advisory trackers; their Noble dispositions are unchanged. The util-linux vendor note identifies upstream 2.42.4 as the complete fix for the legacy bind-source path. Adopt 2.42.4 conservatively instead of the earlier 2.42.3 minimum; no other target clearance conditions change.
+
 ## Current vendor research (1 January 2027)
 
 | Advisory | Noble status and CI #33 source | Upstream fixed minimum | Wolfi recipe version |
 |---|---|---|---|
 | CVE-2026-159452 | sqlite3 3.45.1-1ubuntu2.15, needs evaluation | 3.55.0 | 3.55.0 |
 | CVE-2026-54369 | acl 2.3.2-1build1.1, upstream API changes considered too intrusive to backport | 2.4.0 | 2.4.0 |
-| CVE-2026-78410 | util-linux 2.39.3-9ubuntu6.7, backport declined | 2.42.3 | 2.42.4 |
+| CVE-2026-78410 | util-linux 2.39.3-9ubuntu6.7, backport declined | 2.42.4 (conservative vendor-note minimum) | 2.42.4 |
 
 Vendor references: https://ubuntu.com/security/CVE-2026-159452, https://ubuntu.com/security/CVE-2026-54369, https://ubuntu.com/security/CVE-2026-78410.
 Independent fixed upstream release evidence: https://security-tracker.debian.org/tracker/CVE-2026-159452, https://security-tracker.debian.org/tracker/CVE-2026-54369, https://security-tracker.debian.org/tracker/CVE-2026-78410. Debian stable still lacks all three requisite fixes; Debian testing/unstable is not an accepted production base.

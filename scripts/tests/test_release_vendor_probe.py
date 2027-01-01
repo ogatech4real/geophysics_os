@@ -32,6 +32,18 @@ class VendorProbeTests(unittest.TestCase):
     def apk(packages):
         return "\n\n".join(f"P:{k}\nV:{v}\no:{o}" for k, (v, o) in packages.items()) + "\n"
 
+    def test_workflow_runner_context_only_after_runner_start(self):
+        # Stdlib-only so the same regression runs under Windows Python 3.14.
+        workflow = (self.root / ".github/workflows/r10c35-vendor-probe.yml").read_text(encoding="utf-8")
+        job_header, steps = workflow.split("    steps:\n", 1)
+        self.assertNotIn("runner.", job_header, "Runner context is unavailable at job env evaluation")
+        first_step = steps.split("      - uses: actions/checkout@v4", 1)[0]
+        self.assertIn('evidence="$RUNNER_TEMP/geophos-vendor-probe"', first_step)
+        self.assertIn('mkdir -p "$evidence"', first_step)
+        self.assertIn('printf \'EVIDENCE=%s\\n\' "$evidence" >> "$GITHUB_ENV"', first_step)
+        self.assertIn('> "$evidence/probe-started.txt"', first_step)
+        self.assertIn("${{ runner.temp }}/geophos-vendor-probe/*.json", steps)
+
     def test_apk_parser_exact_origins(self):
         self.assertEqual(parse_apk_installed(self.apk(self.packages)), self.packages)
         for bad in ("", "P:a\nV:1-r0", "P:a\nV:1-r0\no:a\n\nP:a\nV:1-r0\no:a"):
@@ -48,10 +60,10 @@ class VendorProbeTests(unittest.TestCase):
         counts, findings = reconcile_scan(self.raw, self.image, self.packages)
         self.assertEqual(sum(counts.values()), 0)
         self.assertTrue(all(x["target_passed"] for x in assess_targets(self.packages, findings)))
-        older = dict(self.packages, **{"libmount": ("2.42.2-r9", "util-linux")})
+        older = dict(self.packages, **{"libmount": ("2.42.3-r9", "util-linux")})
         self.assertFalse(assess_targets(older, findings)[2]["target_passed"])
         # All members of an origin must meet the fixed upstream minimum.
-        mixed = dict(self.packages, **{"some-old-lib": ("2.42.2-r9", "util-linux")})
+        mixed = dict(self.packages, **{"some-old-lib": ("2.42.3-r9", "util-linux")})
         self.assertFalse(assess_targets(mixed, findings)[2]["target_passed"])
 
     def test_recurrent_target_finding_blocks_even_at_low(self):
