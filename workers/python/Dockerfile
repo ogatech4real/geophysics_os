@@ -1,5 +1,5 @@
 # Build from the repository root; CI resolves PYTHON_BASE to an immutable digest.
-ARG PYTHON_BASE=python:3.12-slim-bookworm
+ARG PYTHON_BASE=python:3.12-slim-trixie
 FROM ${PYTHON_BASE}
 ARG SOURCE_REVISION
 WORKDIR /app

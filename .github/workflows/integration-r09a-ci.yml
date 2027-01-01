@@ -391,15 +391,18 @@ jobs:
           evidence="$RUNNER_TEMP/geophos-release-evidence"
           mkdir -p "$evidence"
           echo "RELEASE_EVIDENCE=$evidence" >> "$GITHUB_ENV"
-          docker pull python:3.12-slim-bookworm
-          base="$(docker image inspect python:3.12-slim-bookworm --format '{{index .RepoDigests 0}}')"
+          base_tag="$(sed -n 's/^ARG PYTHON_BASE=//p' workers/python/Dockerfile)"
+          test "$base_tag" = python:3.12-slim-trixie
+          docker pull --platform linux/amd64 "$base_tag"
+          base="$(docker image inspect "$base_tag" --format '{{index .RepoDigests 0}}')"
           test -n "$base"
           image="geophos-worker:$GITHUB_SHA"
-          docker build --pull --build-arg "PYTHON_BASE=$base" --build-arg "SOURCE_REVISION=$GITHUB_SHA" \
+          docker build --pull --platform linux/amd64 --build-arg "PYTHON_BASE=$base" --build-arg "SOURCE_REVISION=$GITHUB_SHA" \
             -f workers/python/Dockerfile -t "$image" .
           echo "GEO_R10A_WORKER_IMAGE=$image" >> "$GITHUB_ENV"
           printf '%s\n' "$base" > "$evidence/base-image-digest.txt"
           docker image inspect "$image" > "$evidence/worker-image-inspect.json"
+          docker run --rm "$image" python -c 'import platform; info=platform.freedesktop_os_release(); assert info["ID"]=="debian" and info["VERSION_ID"]=="13" and platform.machine()=="x86_64"; print(info["PRETTY_NAME"])' > "$evidence/worker-os.txt"
           docker run --rm "$image" python -m pip check
           docker run --rm "$image" python -m pip freeze > "$evidence/runtime-dependencies.txt"
           docker run --rm "$image" python -c 'import os,sys,numpy,scipy,pydantic; assert sys.version_info[:2]==(3,12) and os.getuid()==10001; assert (numpy.__version__,scipy.__version__,pydantic.__version__)==("2.0.1","1.14.0","2.8.2")'
@@ -416,26 +419,12 @@ jobs:
           trap 'rm -f "$evidence/worker-image.tar"' EXIT
           docker run --rm --platform linux/amd64 -v "$evidence:/scan" \
             ghcr.io/aquasecurity/trivy:0.69.3@sha256:7228e304ae0f610a1fad937baa463598cadac0c2ac4027cc68f3a8b997115689 \
-            image --input /scan/worker-image.tar --scanners vuln --format json --output /scan/image-vulnerabilities.json --exit-code 0 --timeout 10m
-          python - <<'PYTHON'
-          import json, os, pathlib
-          evidence = pathlib.Path(os.environ["RELEASE_EVIDENCE"])
-          report = json.loads((evidence / "image-vulnerabilities.json").read_text())
-          assert report.get("Results"), "Scanner did not return image package results"
-          findings = [v for item in report["Results"] for v in (item.get("Vulnerabilities") or [])]
-          counts = {severity: sum(v.get("Severity") == severity for v in findings)
-                    for severity in ("UNKNOWN", "LOW", "MEDIUM", "HIGH", "CRITICAL")}
-          blocked = counts["HIGH"] + counts["CRITICAL"] > 0
-          summary = {"severity_counts": counts, "public_release_blocked": blocked}
-          (evidence / "image-scan-summary.json").write_text(json.dumps(summary, indent=2))
-          print(json.dumps(summary, indent=2))
-          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
-              out.write("## Worker image vulnerability review\n")
-              out.write(json.dumps(summary) + "\n")
-              out.write("Candidate CI records findings; HIGH/CRITICAL findings block version tags. Review all findings before external staging.\n")
-          if blocked and os.environ["GITHUB_REF"].startswith("refs/tags/"):
-              raise SystemExit("Public release blocked by HIGH/CRITICAL image findings")
-          PYTHON
+            image --input /scan/worker-image.tar --scanners vuln --pkg-types os,library --list-all-pkgs --format json --output /scan/image-vulnerabilities.json --exit-code 0 --timeout 10m
+          gate=()
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            gate+=(--require-clearance)
+          fi
+          python workers/python/image_security_report.py "$evidence" "${gate[@]}"
 
       - name: Verify built worker is live but not ready without dependencies
         shell: bash

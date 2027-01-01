@@ -9,3 +9,5 @@
 7. AI interpretation, old ZIP signing and placeholders fail closed. R10B will implement manifest-backed export rather than re-enable legacy code. Do not expose disabled functions by changing an environment flag.
 8. R09C3B2 is the last discretionary synthetic experiment. Preserve the numerical evidence. Independent implementation and measured dataset gates are essential for observed-data inversion, not additional synthetic micro-milestones.
 9. Existing user consent to discard historical failed application records is not authorization to delete an arbitrary hosted project. Fresh staging is preferred. Confirm target, preserve essential auth/DNS/secret references/configuration, and pause legacy workers before cutover.
+
+10. R10A3 selects official Python 3.12 slim Debian 13 (Trixie), based on the R10A2 OS-package scan and Debian security tracker. Keep the same numerical/runtime pins and full functional CI. Verify architecture, OS, scanned image identity and complete OS/Python inventories; count all blocking findings, without ignore lists or severity overrides. Local product development may continue while unresolved image findings block external staging and release.

@@ -10,7 +10,7 @@
 | Public capability | SQL direct rejection and authenticated/anonymous HTTP checks for unsupported method, format, workflow, AI and ZIP |
 | Runtime identity | Non-root image, base digest, commit-based worker/engine version, pinned packages and pip check |
 | Availability and runtime queue | Real worker main loop consumes first successful and attempt-2 retry/reclaimed lease fixtures; outage gives live but not ready |
-| Image security | Full scan JSON and severity summary. HIGH/CRITICAL findings block version tags. Review findings even if candidate passes. |
+| Image security | Full scan JSON, exact built-image identity, OS/Python inventory and counts by class/package. HIGH/CRITICAL findings block version tags. Review findings even if candidate passes. |
 
 The live integration workflow runs only against a guarded disposable local project. It must not be pointed at live credentials or hosted Supabase. Do not deploy based on passing local unit tests alone. R10B adds full browser user journey and export; R10C adds staging capacity/security/rollback checks. No new field inversion qualification is asserted.
 
@@ -27,3 +27,26 @@ Docker build, image scanner findings, actual Supabase Auth/Storage, real queue
 execution by the release image and the retained scientific/multi-version CI
 matrix remain acceptance checks in GitHub Actions. The local candidate results
 do not imply production security clearance or field inversion qualification.
+
+## Verified R10A2 functional checkpoint (1 January 2027)
+
+GitHub Actions run 53085909835 at 21c8934782f213e319341512a8aabd5dbed93eab
+passed all seven jobs. It included 213 worker and 24 web contract tests, real
+Supabase migration/auth/storage validation, and production-image queue execution.
+The quota-aware integration retry waited about 37 seconds for the real reset.
+The scan recorded 88 HIGH and 2 CRITICAL OS-package findings; public release
+remains blocked.
+
+## R10A3 candidate acceptance
+
+The official Python 3.12 slim Trixie image replaces Bookworm; all runtime
+and scientific Python pins remain unchanged. Verify Linux/amd64, Debian 13,
+numerical imports and exact scan image identity. The scanner must return OS
+and Python package inventories, including the runtime numerical dependencies.
+Retain unfiltered JSON, severity counts by class, unique advisory counts,
+blocking findings and reported fix availability. A green candidate workflow
+is functional evidence, not public release authorization.
+
+Local tests of the report parser and the previous real scan do not establish
+the new candidate's vulnerability counts. The new Docker build, scanner and
+real integration run must be executed in CI before accepting this candidate.
