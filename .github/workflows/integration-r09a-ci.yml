@@ -270,6 +270,20 @@ jobs:
           cache: npm
           cache-dependency-path: apps/web/nextjs-app/package-lock.json
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: |
+            engine/kernel/python/requirements.txt
+            workers/python/requirements-runtime-py312.lock
+
+      - name: Validate R10C1 release configuration and evidence contracts
+        run: python -m unittest discover -s scripts/tests -p test_release_preflight.py
+
+      - name: Check clean repository and deployment configuration before service startup
+        run: python scripts/release_preflight.py preflight --mode repository --expected-revision "$GITHUB_SHA"
+
       - uses: supabase/setup-cli@v3
         with:
           version: '2.84.2'
@@ -368,13 +382,19 @@ jobs:
           pathlib.Path("local.env").unlink()
           PY
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-          cache: pip
-          cache-dependency-path: |
-            engine/kernel/python/requirements.txt
-            workers/python/requirements-runtime-py312.lock
+      - name: Capture offline release preflight and replayed migration ledger
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/geophos-release-evidence"
+          mkdir -p "$evidence"
+          echo "RELEASE_EVIDENCE=$evidence" >> "$GITHUB_ENV"
+          SUPABASE_URL="$NEXT_PUBLIC_SUPABASE_URL" python scripts/release_preflight.py preflight \
+            --mode disposable --expected-revision "$GITHUB_SHA" --output "$evidence/release-preflight.json"
+          test -f "$QA_DIR/.r09a-disposable"
+          test ! -e "$QA_DIR/supabase/.temp/project-ref"
+          diff -u "$QA_DIR/expected_versions.txt" "$QA_DIR/actual_versions.txt"
+          cp "$QA_DIR/actual_versions.txt" "$evidence/migration-versions.txt"
 
       - name: Install exact worker runtime plus QA dependencies
         run: |
@@ -388,9 +408,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          evidence="$RUNNER_TEMP/geophos-release-evidence"
-          mkdir -p "$evidence"
-          echo "RELEASE_EVIDENCE=$evidence" >> "$GITHUB_ENV"
+          evidence="$RELEASE_EVIDENCE"
+          test -s "$evidence/release-preflight.json"
           base_tag="$(sed -n 's/^ARG PYTHON_BASE=//p' workers/python/Dockerfile)"
           test "$base_tag" = python:3.12-slim-trixie
           docker pull --platform linux/amd64 "$base_tag"
@@ -407,7 +426,8 @@ jobs:
           docker run --rm "$image" python -m pip freeze > "$evidence/runtime-dependencies.txt"
           docker run --rm "$image" python -c 'import os,sys,numpy,scipy,pydantic; assert sys.version_info[:2]==(3,12) and os.getuid()==10001; assert (numpy.__version__,scipy.__version__,pydantic.__version__)==("2.0.1","1.14.0","2.8.2")'
           docker run --rm -e SUPABASE_URL=http://127.0.0.1:9 -e SUPABASE_SERVICE_ROLE_KEY=local-test-only \
-            -e WORKER_VERSION=override -e ENGINE_VERSION=override "$image" python -c 'from worker.config import RELEASE_REVISION,WORKER_VERSION,ENGINE_VERSION; assert RELEASE_REVISION==WORKER_VERSION==ENGINE_VERSION'
+            -e "EXPECTED_SOURCE_REVISION=$GITHUB_SHA" -e WORKER_VERSION=override -e ENGINE_VERSION=override "$image" \
+            python -c 'import json,os; from worker.config import RELEASE_REVISION,WORKER_VERSION,ENGINE_VERSION; assert RELEASE_REVISION==WORKER_VERSION==ENGINE_VERSION==os.environ["EXPECTED_SOURCE_REVISION"]; print(json.dumps({"release_revision":RELEASE_REVISION,"worker_version":WORKER_VERSION,"engine_version":ENGINE_VERSION,"uid":os.getuid()}))' > "$evidence/worker-runtime-identity.json"
           # Never export credentials or the source tree to a scanner.
           docker save -o "$evidence/worker-image.tar" "$image"
 
@@ -453,6 +473,8 @@ jobs:
           npm run lint
           npm run test:contracts
           npm run build
+          test -s .next/BUILD_ID
+          cp .next/BUILD_ID "$RELEASE_EVIDENCE/web-build-id.txt"
           npm audit --omit=dev --audit-level=low
 
       - name: Install pinned Playwright Chromium for browser acceptance
@@ -470,11 +492,17 @@ jobs:
           MPLBACKEND: Agg
         run: npm run test:integration:r09a
 
+      - name: Index exact disposable release evidence after integration
+        shell: bash
+        run: |
+          set -euo pipefail
+          SUPABASE_URL="$NEXT_PUBLIC_SUPABASE_URL" python scripts/release_preflight.py finalize --evidence "$RELEASE_EVIDENCE"
+
       - name: Retain release image identity, dependencies and security findings
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: r10a-worker-release-evidence
+          name: r10c1-release-evidence
           path: |
             ${{ runner.temp }}/geophos-release-evidence/*.json
             ${{ runner.temp }}/geophos-release-evidence/*.txt

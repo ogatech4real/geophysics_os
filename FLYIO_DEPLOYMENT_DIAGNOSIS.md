@@ -1,5 +1,8 @@
 # Fly.io Deployment Diagnosis & Action Plan
 
+> **Historical reference only.** Do not run the deployment, credential or database commands below. The current [R10C1 release preflight](docs/recovery/R10C1_release_preflight.md) supersedes this guide. External staging and public release are blocked pending separate security and operational clearance.
+
+
 **Date:** January 25, 2025  
 **Issue:** "Proxy not finding machines to route requests" + "timeout trying to get your app"  
 **Status:** Machines deploying but failing health checks

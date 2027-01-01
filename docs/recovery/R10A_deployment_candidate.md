@@ -1,5 +1,7 @@
 # R10A worker deployment candidate (not deployment authorization)
 
+For the current release-engineering procedure, see [R10C1 release preflight](R10C1_release_preflight.md). This remains historical worker build context and does not authorize hosted deployment.
+
 The historical Fly.io deployment guides predate R10A. Use the repository root
 `fly.toml` as the sole configuration candidate. Do not follow legacy commands
 that build from `workers/python` or deploy its deleted Fly configuration.

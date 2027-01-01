@@ -1,5 +1,8 @@
 # Production Deployment Guide
 
+> **Historical reference only.** Do not run the deployment, credential or database commands below. The current [R10C1 release preflight](recovery/R10C1_release_preflight.md) supersedes this guide. External staging and public release are blocked pending separate security and operational clearance.
+
+
 **Last Updated:** January 25, 2025  
 **Status:** Production Ready
 

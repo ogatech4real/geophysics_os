@@ -1,5 +1,8 @@
 # Fly.io Settings: Working Directory & Config Path Guide
 
+> **Historical reference only.** Do not run the deployment, credential or database commands below. The current [R10C1 release preflight](../../docs/recovery/R10C1_release_preflight.md) supersedes this guide. External staging and public release are blocked pending separate security and operational clearance.
+
+
 ## Overview
 
 For the Geophysics OS worker, you need to configure Fly.io to:

@@ -40,3 +40,22 @@ WORKER_ID=worker-001  # Optional
 - ✅ The `anon` key is safe for client-side use (RLS protects data)
 - ✅ Use service role key only for server-side operations and workers
 
+
+## R10C1 release configuration
+
+See [R10C1 release preflight](recovery/R10C1_release_preflight.md). The
+offline repository-mode check does not read credentials. Disposable CI
+uses the exact guarded loopback endpoint. A future hosted plan must use
+the same standard HTTPS Supabase origin for web and worker, use distinct
+public/server-only keys, leave AI and QA flags disabled, and use the
+configured worker health port 8080. Custom Supabase domains require
+separate CSP and integration qualification. An optional WORKER_ID must
+be unique to the worker instance; prefer the generated ID. The built
+worker derives version provenance from its embedded revision; do not use
+environment overrides as release identity.
+
+Use the deployment providers' secret configuration, not Git,
+Fly build arguments or the example file, for privileged credentials.
+The offline check does not authenticate a key, access a hosted instance,
+or prove that separate deployment secret stores match. Do not deploy
+until the independent image-security and hosted-staging gates are cleared.

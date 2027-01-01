@@ -1,5 +1,8 @@
 # Worker Deployment Testing Checklist
 
+> **Historical reference only.** Do not run the deployment, credential or database commands below. The current [R10C1 release preflight](docs/recovery/R10C1_release_preflight.md) supersedes this guide. External staging and public release are blocked pending separate security and operational clearance.
+
+
 **Date:** January 26, 2025  
 **Status:** Testing deployment after secrets configuration
 

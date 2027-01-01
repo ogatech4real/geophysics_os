@@ -1,8 +1,9 @@
 # R10B — ERT QC workbench and verified portable export
 
 **Starting checkpoint:** `5a5fd0c946b7a7b51e61e880fa5d8492aff63c02`, release
-CI run 53087245372 (all seven jobs passed). This change is a local candidate;
-it does not authorize deployment or reopen scientific inversion research.
+CI run 53087245372 (all seven jobs passed). R10B was functionally accepted at `cc1b987c751a1a7184e811188f19b1630e7b4d05`,
+[CI 53127361576](https://github.com/ogatech4real/geophysics_os/actions/runs/53127361576).
+It does not authorize deployment or reopen scientific inversion research.
 
 ## User journey
 
@@ -65,14 +66,14 @@ The manifest records `field_inversion_qualified: false`.
 - The test-only build permits the exact disposable loopback Supabase origin
   in CSP; production CSP is unchanged.
 - Retain all existing scientific, worker, database, web and image scan gates.
-  Real integration evidence is pending until CI runs against this candidate.
+  Real integration evidence passed in the accepted R10B CI run; retain the gate for subsequent candidates.
 
 ## Release state
 
 R10A3 removed the previous two CRITICAL findings and reduced HIGH package
 findings from 88 to 54 (17 unique OS advisory IDs, no reported fixed version).
 The scan does not grant external deployment security clearance. Keep the
-existing release gate. After R10B acceptance, progress to R10C disposable
-deployment/operational readiness and independently track the OS findings;
+existing release gate. R10B is accepted; progress to R10C disposable
+operational readiness and independently track the OS findings;
 never point these fixtures at hosted credentials. Field inversion awaits
 measured-data qualification (R09C4 and subsequent operational gate).

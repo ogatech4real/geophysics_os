@@ -10,5 +10,11 @@ __pycache__/
 .pytest_cache/
 .mypy_cache/
 
-.env.local
+.env
+.env.*
+!.env.example
 .DS_Store
+
+# Local IDE state (not release source)
+.idea/
+*.iml

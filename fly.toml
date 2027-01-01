@@ -1,5 +1,7 @@
-# Fly.io configuration for Geophysics OS Python Worker
-# Background worker that processes jobs from Supabase
+# GeophysicsOS worker configuration candidate; not deployment authorization.
+# Build from repository root. External staging requires R10C security and
+# operational clearance and the exact tested registry image digest.
+# The app/region and VM settings below are historical candidate values.
 
 app = "geophysics-os-worker"
 primary_region = "ams"  # Change to your preferred region
@@ -8,8 +10,7 @@ primary_region = "ams"  # Change to your preferred region
   dockerfile = "workers/python/Dockerfile"
 
 [env]
-  # Environment variables set via: fly secrets set KEY=value
-  # See README_DEPLOYMENT.md for required variables
+  # Only non-secret runtime settings belong here. See docs/ENV_VARIABLES.md.
   HEALTH_PORT = "8080"
 
 # Background worker process

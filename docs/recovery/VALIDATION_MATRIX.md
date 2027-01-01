@@ -8,7 +8,8 @@
 | Python worker | Full suite Python 3.12 with runtime pins plus QA dependencies; retained dedicated manual component CI |
 | Web | npm ci (no fallback), typecheck, lint, contract tests, production build and runtime dependency audit |
 | Public capability | SQL direct rejection and authenticated/anonymous HTTP checks for unsupported method, format, workflow, AI and legacy ZIP |
-| R10B workbench and export | Real Chromium uploads, queue status, built-image QC success/failure, signed file verification, ZIP hash inspection, cross-tenant denial, immutable historical revision; candidate pending CI |
+| R10B workbench and export | Real Chromium uploads, queue status, built-image QC success/failure, signed file verification, ZIP hash inspection, cross-tenant denial, immutable historical revision; R10B CI accepted |
+| R10C1 release contract | Offline repository/environment checks, unit regressions, exact migration ledger and source hashes, built-image and runtime identity, web build ID and scan evidence; candidate pending CI |
 | Runtime identity | Non-root image, base digest, commit-based worker/engine version, pinned packages and pip check |
 | Availability and runtime queue | Real worker main loop consumes first successful and attempt-2 retry/reclaimed lease fixtures; outage gives live but not ready |
 | Image security | Full scan JSON, exact built-image identity, OS/Python inventory and counts by class/package. HIGH/CRITICAL findings block version tags. Review findings even if candidate passes. |
@@ -63,11 +64,33 @@ The retained scan for Debian 13.8 linux/amd64 recorded 54 HIGH, zero CRITICAL,
 no HIGH/CRITICAL Python package findings. External staging and public version
 tags remain blocked, independent of functional CI.
 
-## R10B candidate acceptance
+## R10B acceptance contract (prior to CI)
 
 The portable export manifest derives from the exact input and QC revision,
 successful workflow job completion manifest and committed artifact rows.
 The web-contract tests check linkage rejection, bounded stream hashing,
 deterministic ZIP bytes, required files and hash/length verification. Actual
-browser, Storage and release-image integration are not certified until the
-new candidate's CI passes. See [R10B workbench](R10B_qc_workbench.md).
+browser, Storage and release-image integration were required for acceptance
+and are verified in the R10B checkpoint below. See [R10B workbench](R10B_qc_workbench.md).
+
+## Verified R10B functional checkpoint (1 January 2027)
+
+[Release CI run 53127361576](https://github.com/ogatech4real/geophysics_os/actions/runs/53127361576)
+at `cc1b987c751a1a7184e811188f19b1630e7b4d05` passed all seven jobs.
+The release job reported 222 passing worker tests and 28 passing web contract
+tests. Its logs explicitly confirm real Chromium upload, observed queue,
+authentic worker completion, verified QC summary, exact ZIP hashes and
+cross-tenant denial; a failed browser run has no export or successful QC
+publication. The image scan again reported 54 HIGH and 0 CRITICAL findings
+(all HIGH in OS packages, none HIGH/CRITICAL in Python packages). This
+is functional acceptance only; external staging and public release remain blocked.
+
+## R10C1 candidate acceptance
+
+The offline preflight, repository hygiene, configuration and evidence
+contract must be exercised by unit tests and the complete existing release
+workflow. CI must retain `r10c1-release-evidence` including the final
+`release-evidence.json` after the existing real integration succeeds.
+Locally passing targeted tests or a syntactically valid patch do not
+establish actual image, database, browser or hosted readiness on R10C1.
+Review the exact run and all seven jobs before recording acceptance.

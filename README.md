@@ -1,6 +1,6 @@
 # Geophysics OS
 
-> **Current recovery/release scope (R10B candidate):** ERT quality control and observation-package admission only. Other listed methods, modelling and inversion are research capabilities, not enabled hosted workflows. No public field inversion or AI interpretation is available. R10B introduces a verified QC-only export candidate; hosted/public deployment remains blocked pending security clearance. See [release roadmap](docs/recovery/RELEASE_ROADMAP.md) and [validation matrix](docs/recovery/VALIDATION_MATRIX.md). The [R10A deployment candidate notes](docs/recovery/R10A_deployment_candidate.md) supersede historical Fly.io build instructions.
+> **Current recovery/release scope (R10B functionally accepted; R10C1 candidate):** ERT quality control, observation-package admission and verified QC-only export in disposable CI. Other listed methods, modelling and inversion are research capabilities, not enabled hosted workflows. No public field inversion or AI interpretation is available. External staging and public deployment remain blocked pending security and operational clearance. See [R10C1 release preflight](docs/recovery/R10C1_release_preflight.md), [release roadmap](docs/recovery/RELEASE_ROADMAP.md) and [validation matrix](docs/recovery/VALIDATION_MATRIX.md). Historical Fly.io and production deployment commands are superseded by the release runbooks.
 
 
 ## A Unified, Cloud‑Native Operating System for Geophysical Data, Workflows, and Physics‑Driven Inference

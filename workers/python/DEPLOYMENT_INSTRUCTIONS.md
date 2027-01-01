@@ -1,5 +1,8 @@
 # Fly.io Deployment Instructions
 
+> **Historical reference only.** Do not run the deployment, credential or database commands below. The current [R10C1 release preflight](../../docs/recovery/R10C1_release_preflight.md) supersedes this guide. External staging and public release are blocked pending separate security and operational clearance.
+
+
 ## ⚠️ Important: Deploy from Repository Root
 
 The Dockerfile needs access to the `engine` directory, so you **must deploy from the repository root**, not from `workers/python`.
