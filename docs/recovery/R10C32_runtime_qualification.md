@@ -1,5 +1,7 @@
 # R10C3.2 — hardened public runtime qualification
 
+> CI #30 accepted the disposable runtime, not staging. See [R10C3.3 independent vendor review](R10C33_vendor_advisory_reconciliation.md) for all 17 historical IDs and three unresolved holds. The artifact names and schemas below describe the original R10C3.2 gate.
+
 ## Baseline and objective
 
 R10C3.1 CI #29 passed all seven jobs for

@@ -434,6 +434,7 @@ jobs:
           printf '%s\n' "$base" > "$evidence/base-image-digest.txt"
           docker image inspect "$image" > "$evidence/worker-image-inspect.json"
           docker run --rm --entrypoint dpkg-query "$image" -W -f='${db:Status-Abbrev}\t${Package}\t${Version}\n' | awk -F '\t' 'substr($1,2,1)=="i" {print $2 "\t" $3}' | LC_ALL=C sort > "$evidence/worker-os-packages.tsv"
+          docker run --rm --entrypoint dpkg-query "$image" -W -f='${db:Status-Abbrev}\t${Package}\t${Version}\t${source:Package}\t${source:Version}\n' | awk -F '\t' 'substr($1,2,1)=="i" {print $2 "\t" $3 "\t" $4 "\t" $5}' | LC_ALL=C sort > "$evidence/worker-os-source-packages.tsv"
           docker run --rm "$image" python -c 'import platform; info=platform.freedesktop_os_release(); assert info["ID"]=="ubuntu" and info["VERSION_ID"]=="24.04" and platform.machine()=="x86_64"; print(info["PRETTY_NAME"])' > "$evidence/worker-os.txt"
           docker run --rm "$image" python -m pip check
           docker run --rm "$image" python -m pip freeze --all > "$evidence/runtime-dependencies.txt"
@@ -529,7 +530,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: r10c32-release-evidence
+          name: r10c33-release-evidence
           path: |
             ${{ runner.temp }}/geophos-release-evidence/*.json
             ${{ runner.temp }}/geophos-release-evidence/*.txt
@@ -544,7 +545,7 @@ jobs:
         if: success() && steps.index.outputs.worker_candidate == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/recovery/release-baseline'
         uses: actions/upload-artifact@v4
         with:
-          name: r10c32-scanned-worker-candidate
+          name: r10c33-scanned-worker-candidate
           path: ${{ runner.temp }}/geophos-release-evidence/worker-image.tar
           if-no-files-found: error
           compression-level: 6

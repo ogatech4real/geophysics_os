@@ -160,10 +160,18 @@ scientific scope change.
 - Existing seven release jobs plus actual finite image execution, idle/fault exit, bounded/overlapping claims and three verified exports. Required batch evidence checked against source/image and indexed.
 - Existing image and web security gate unchanged. Fresh hosted Supabase, modern key compatibility, scheduled execution, backup/restore and rollback are not yet established. See [transition runbook](R10C31_cloud_transition.md).
 
-## R10C3.2 candidate gates (pending actual new CI)
+## R10C3.2 gates (disposable acceptance CI #30; security blocked)
 
 - All seven release jobs must pass for the exact pushed revision. Preserve scientific blocker, full 0001–0027 replay, Auth/Storage, browser workbench and 12 successful operational plus three batch publications.
 - Resolve public Ubuntu 24.04 base digest; build once with signed upgrades and exact Python wheels; verify installed OS and Python inventories against raw, unfiltered Trivy results.
 - Verify same-image Python 3.12 and UID/GID 10001, seccomp filter, zero capabilities, no privilege escalation, read-only root, writable 128 MiB nodev/nosuid/noexec tmpfs; retain and revalidate evidence.
 - Retain CI #29 comparison across vendor authority/severity, known vendor hold, all raw findings, web runtime audit, archive hash and disposition. A green functional run is not release clearance.
 - No hosted deployment, live credential authentication, scheduler SLA, version rollback, backup restoration or field inversion qualification is asserted.
+
+
+## R10C3.3 historical vendor gate (pending new CI)
+
+- Require the actual built image source-package inventory; reconcile exact binaries, source names and source versions against independent dpkg and raw scanner records.
+- Review all 17 prior HIGH IDs; compare vendor source-version minima with Debian ordering; retain any ignored/unevaluated installed source as a blocker, even when absent from raw findings. No risk exceptions or removed packages.
+- Retain v4 release index, v3 security disposition and reviewed source hash. Missing, changed or incomplete evidence rejects handoff. CI #30 old schema remains a historical record only.
+- All seven jobs must pass for exact pushed revision. No hosted staging until technical clearance, fresh vendor and remaining-severity review, exact archive and separate owner approval.

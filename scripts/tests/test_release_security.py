@@ -1,12 +1,17 @@
 """Focused scanner coverage, package/version reconciliation and no-waiver tests."""
 import copy
 import json
+import shutil
+import subprocess
+import tempfile
 from pathlib import Path
 import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from release_security import audit_counts, baseline_findings, debian_version, package_map, normalized, reconcile_inventory
+from release_security import (audit_counts, baseline_findings, debian_version, package_map, normalized,
+                              reconcile_inventory, compare_debian_versions, vendor_assessments,
+                              VENDOR_REVIEW_FILE)
 
 
 class SecurityTests(unittest.TestCase):
@@ -88,6 +93,64 @@ class SecurityTests(unittest.TestCase):
         counts["total"] = 0
         with self.assertRaises(ValueError):
             audit_counts(report)
+
+    def test_debian_source_version_order(self):
+        pairs = [
+            ("3.45.1-1ubuntu2.9", "3.45.1-1ubuntu2.12", -1),
+            ("3.45.1-1ubuntu2.15", "3.45.1-1ubuntu2.12", 1),
+            ("6.4+20240113-1ubuntu2.2", "6.4+20240113-1ubuntu2.1", 1),
+            ("1:1.0-1", "2.0-1", 1), ("1.0~rc1", "1.0", -1),
+            ("1.0-0", "1.0", 0), ("1.0-01", "1.0-1", 0),
+            ("1.0a", "1.0+", -1), ("1.0~~", "1.0~", -1),
+            ("0:1.0", "1.0", 0), ("2:0.1", "1:9999", 1),
+            ("1.0-1ubuntu2.15", "1.0-1ubuntu2.15", 0),
+        ]
+        for a, b, expected in pairs:
+            with self.subTest(a=a, b=b):
+                self.assertEqual(compare_debian_versions(a, b), expected)
+                self.assertEqual(compare_debian_versions(b, a), -expected)
+                if shutil.which("dpkg"):
+                    # Native reference is optional; Windows requires no external dpkg.
+                    op = {-1: "lt", 0: "eq", 1: "gt"}[expected]
+                    self.assertEqual(subprocess.run(["dpkg", "--compare-versions", a, op, b],
+                                                    check=False).returncode, 0)
+        for bad in ("", "abc", "1.0-", "x:1", "1.0-1_2", "1.0 1", "-1:1"):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                compare_debian_versions(bad, "1.0")
+
+    def test_ci30_source_versions_reconcile_all_historical_advisories(self):
+        root = Path(__file__).resolve().parents[2]
+        baseline = baseline_findings(root)
+        # Captured CI #30 scanner source versions, used as offline regression input;
+        # these are not a replacement for the independent dpkg evidence in future CI.
+        versions = {"ncurses": "6.4+20240113-1ubuntu2.2", "sqlite3": "3.45.1-1ubuntu2.15",
+                    "glibc": "2.39-0ubuntu8.14", "systemd": "255.4-1ubuntu8.19",
+                    "acl": "2.3.2-1build1.1", "util-linux": "2.39.3-9ubuntu6.7",
+                    "dpkg": "1.22.6ubuntu6.7", "perl": "5.38.2-3.2ubuntu0.9"}
+        sources = {k: {"source_package": k, "source_version": v} for k, v in versions.items()}
+        results = vendor_assessments(root, baseline, sources)
+        self.assertEqual(len(results), 17)
+        counts = [a["result"] for a in results]
+        self.assertEqual(counts.count("fixed_version_verified"), 11)
+        self.assertEqual(counts.count("not_affected_vendor"), 3)
+        self.assertEqual({a["id"] for a in results if a["result"].startswith("blocked_")},
+                         {"CVE-2026-159452", "CVE-2026-54369", "CVE-2026-78410"})
+        sources["sqlite3"]["source_version"] = "3.45.1-1ubuntu2.9"
+        results = vendor_assessments(root, baseline, sources)
+        self.assertEqual(sum(a["result"] == "blocked_below_fixed_version" for a in results), 5)
+
+    def test_vendor_review_missing_or_duplicate_historical_entry_rejected(self):
+        actual = Path(__file__).resolve().parents[2]
+        baseline = baseline_findings(actual)
+        review = json.loads((actual / VENDOR_REVIEW_FILE).read_text())
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = root / VENDOR_REVIEW_FILE
+            path.parent.mkdir(parents=True)
+            for entries in (review["advisories"][:-1], review["advisories"][:-1]+review["advisories"][:1]):
+                path.write_text(json.dumps({**review, "advisories": entries}))
+                with self.assertRaisesRegex(ValueError, "every historical advisory"):
+                    vendor_assessments(root, baseline, {})
 
     def test_real_baseline_retains_all_blockers_without_waivers(self):
         b = baseline_findings(Path(__file__).resolve().parents[2])

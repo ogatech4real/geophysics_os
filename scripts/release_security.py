@@ -1,4 +1,4 @@
-"""R10C3.2: reconcile a complete scan with the installed packages and release evidence.
+"""R10C3.3: reconcile a complete scan with the installed packages and release evidence.
 
 This tool cannot waive findings, publish an image, authorize staging or deploy.
 The old baseline is a comparison snapshot, not an allowlist.
@@ -26,13 +26,7 @@ BASELINE_CANONICAL_SHA = "699b7c44dbd6681c1709ed4cffa4f89e5b1fd0205af3b14ed5b7bf
 BASELINE_ARTIFACT_SHA = "31be2c1598f40f7edadf26f1fc79297139539b365e3895dab7e5b669eae2fd99"
 RUNTIME_PROFILE = "ubuntu24-candidate"
 BASE_REPOSITORY = re.compile(r"(?:docker\.io/(?:library/)?)?ubuntu@sha256:[0-9a-f]{64}")
-# Documented vendor unresolved status; not a severity waiver. Removal requires
-# reviewed vendor fix/not-affected evidence and an independently rerun gate.
-VENDOR_HOLDS = (
-    {"id": "CVE-2026-78410", "source_package": "util-linux",
-     "vendor_tracker": "https://ubuntu.com/security/CVE-2026-78410",
-     "reason": "Ubuntu 24.04 vendor status ignored, not demonstrated fixed"},
-)
+VENDOR_REVIEW_FILE = "docs/recovery/R10C32_ubuntu_vendor_review.json"
 AUDIT_LEVELS = ("info", "low", "moderate", "high", "critical")
 
 
@@ -181,17 +175,123 @@ def validate_runtime(evidence, revision, image):
     return runtime
 
 
-def vendor_holds(sources):
-    # Binary names are a second check if the scanner lacks SrcName metadata.
-    util_linux = {"util-linux", "bsdutils", "libmount1", "libblkid1",
-                  "libuuid1", "mount", "libsmartcols1", "util-linux-extra"}
-    holds = []
-    for hold in VENDOR_HOLDS:
-        packages = sorted(p for p, s in sources.items() if s == hold["source_package"]
-                          or (hold["source_package"] == "util-linux" and p in util_linux))
-        if packages:
-            holds.append(dict(hold, installed_packages=packages))
-    return holds
+def version_parts(version):
+    """Parse Debian epoch, upstream and revision without platform dependencies."""
+    require(isinstance(version, str), "Malformed Debian version")
+    epoch, epoch_sep, rest = version.partition(":")
+    if not epoch_sep:
+        epoch, rest = "0", version
+    require(re.fullmatch(r"[0-9]+", epoch), "Malformed Debian epoch")
+    upstream, sep, revision = rest.rpartition("-")
+    if not sep:
+        upstream, revision = rest, "0"
+    require(re.fullmatch(r"[0-9][A-Za-z0-9.+:~\-]*", upstream)
+            and (":" not in upstream or epoch_sep)
+            and re.fullmatch(r"[A-Za-z0-9.+~]+", revision), "Malformed Debian version")
+    return int(epoch), upstream, revision
+
+
+def compare_version_part(left, right):
+    # Debian Policy 5.6.12: tilde sorts before end, letters before punctuation;
+    # digit runs are compared numerically, ignoring leading zeroes.
+    def order(char):
+        if char == "~":
+            return -1
+        if not char or char.isdigit():
+            return 0
+        return ord(char) if char.isalpha() else ord(char) + 256
+
+    while left or right:
+        while ((left and not left[0].isdigit()) or (right and not right[0].isdigit())):
+            a, b = order(left[:1]), order(right[:1])
+            if a != b:
+                return (a > b) - (a < b)
+            left, right = left[1:], right[1:]
+        a = re.match(r"[0-9]*", left).group()
+        b = re.match(r"[0-9]*", right).group()
+        left, right = left[len(a):], right[len(b):]
+        a, b = a.lstrip("0"), b.lstrip("0")
+        if len(a) != len(b):
+            return (len(a) > len(b)) - (len(a) < len(b))
+        if a != b:
+            return (a > b) - (a < b)
+    return 0
+
+
+def compare_debian_versions(left, right):
+    a, b = version_parts(left), version_parts(right)
+    if a[0] != b[0]:
+        return (a[0] > b[0]) - (a[0] < b[0])
+    return compare_version_part(a[1], b[1]) or compare_version_part(a[2], b[2])
+
+
+def source_inventory(lines, installed, scanner_sources, raw):
+    """Independent dpkg binary/source inventory; scanner omission cannot clear a hold."""
+    scan_versions = {}
+    for group in raw["Results"]:
+        if group["Class"] == "os-pkgs":
+            for p in group["Packages"]:
+                require(p.get("SrcName") and p.get("SrcVersion"), "Scanner source metadata is missing")
+                src_version = debian_version({"Version": p["SrcVersion"], "Epoch": p.get("SrcEpoch"),
+                                              "Release": p.get("SrcRelease")})
+                require(p["Name"] not in scan_versions or scan_versions[p["Name"]] == src_version,
+                        "Contradictory scanner source versions")
+                scan_versions[p["Name"]] = src_version
+    result = {}
+    for line in lines:
+        fields = line.split("\t")
+        require(len(fields) == 4, "Malformed source package inventory")
+        name, binary_version, source, source_version = fields
+        require(name not in result and re.fullmatch(r"[a-z0-9][a-z0-9+.-]*", name)
+                and re.fullmatch(r"[a-z0-9][a-z0-9+.-]*", source)
+                and installed.get(name) == binary_version
+                and scanner_sources.get(name) == source, "Inconsistent source package inventory")
+        version_parts(binary_version)
+        require(compare_debian_versions(source_version, scan_versions[name]) == 0,
+                "Scanner and dpkg source versions differ")
+        result[name] = {"binary_package": name, "binary_version": binary_version,
+                        "source_package": source, "source_version": source_version}
+    require(result.keys() == installed.keys(), "Incomplete source package inventory")
+    return result
+
+
+def vendor_assessments(root, baseline, sources):
+    review = read_json(root / VENDOR_REVIEW_FILE)
+    require(set(review) == {"schema", "reviewed_on", "os_family", "os_version",
+                            "comparison_source_revision", "advisories"}
+            and review["schema"] == "geophysics-os/ubuntu-vendor-review/v1"
+            and review["os_family"] == "ubuntu" and review["os_version"] == "24.04"
+            and review["comparison_source_revision"] == BASELINE_REVISION
+            and datetime.fromisoformat(review["reviewed_on"]).date().isoformat() == review["reviewed_on"],
+            "Incorrect vendor review scope")
+    expected = {f["id"]: f["source_package"] for f in baseline["blocking_findings"]}
+    entries = review["advisories"]
+    require(isinstance(entries, list) and len(entries) == len(expected)
+            and {a["id"]: a["source_package"] for a in entries} == expected,
+            "Vendor review does not cover every historical advisory")
+    assessments = []
+    for a in sorted(entries, key=lambda a: a["id"]):
+        status, minimum = a["status"], a["minimum_fixed_source_version"]
+        require(set(a) == {"id", "source_package", "status", "minimum_fixed_source_version", "vendor_tracker"}
+                and a["vendor_tracker"] == "https://ubuntu.com/security/" + a["id"]
+                and status in {"fixed", "not_affected", "ignored", "needs_evaluation"}
+                and ((status == "fixed" and isinstance(minimum, str)) or
+                     (status != "fixed" and minimum is None)), "Invalid vendor review entry")
+        if status == "fixed":
+            version_parts(minimum)
+        packages = [p for _, p in sorted(sources.items()) if p["source_package"] == a["source_package"]]
+        if not packages:
+            result = "source_package_absent"
+        elif status == "fixed":
+            result = ("fixed_version_verified" if all(
+                compare_debian_versions(p["source_version"], minimum) >= 0 for p in packages)
+                      else "blocked_below_fixed_version")
+        elif status == "not_affected":
+            result = "not_affected_vendor"
+        else:
+            result = "blocked_vendor_" + status
+        assessments.append({**a, "installed_packages": packages, "result": result})
+    return assessments
 
 
 def prior_observations(raw, prior_ids):
@@ -237,7 +337,10 @@ def build_disposition(root, evidence):
     before = {finding_key(f): f for f in baseline["blocking_findings"]}
     prior_ids = {f["id"] for f in before.values()}
     observed = prior_observations(raw, prior_ids)
-    holds = vendor_holds(sources)
+    independent_sources = source_inventory(
+        (evidence / "worker-os-source-packages.tsv").read_text().splitlines(), installed, sources, raw)
+    assessments = vendor_assessments(root, baseline, independent_sources)
+    holds = [a for a in assessments if a["result"].startswith("blocked_")]
     current = {}
     for finding in summary["blocking_findings"] + [f for f in observed if f["severity"] not in ("HIGH", "CRITICAL")]:
         key = finding_key(finding)
@@ -256,7 +359,7 @@ def build_disposition(root, evidence):
 
     clear = not current and not holds and audit["total"] == 0
     return {
-        "schema": "geophysics-os/security-disposition/v2", "source_revision": revision,
+        "schema": "geophysics-os/security-disposition/v3", "source_revision": revision,
         "worker_image_id": image["Id"], "worker_archive_sha256": archive_sha,
         "runtime_profile": RUNTIME_PROFILE, "runtime_qualification": runtime,
         "raw_scan_sha256": sha256(evidence / "image-vulnerabilities.json"),
@@ -271,6 +374,8 @@ def build_disposition(root, evidence):
         "blocking_unique_ids": len({f["id"] for f in current.values()}),
         "historical_advisories_not_reported": sorted(prior_ids - {f["id"] for f in observed}),
         "historical_advisory_observations": sorted(observed, key=finding_key),
+        "vendor_review_sha256": sha256(root / VENDOR_REVIEW_FILE),
+        "historical_vendor_assessments": assessments,
         "vendor_holds": holds,
         "persistent_blocking_findings": len(current.keys() & before.keys()),
         "new_blocking_findings": len(current.keys() - before.keys()),
@@ -294,10 +399,10 @@ def main(argv=None):
         (args.evidence / "security-disposition.json").write_text(json.dumps(disposition, indent=2, sort_keys=True)+"\n",
                                                                  encoding="utf-8")
         print(json.dumps({k: v for k, v in disposition.items() if k not in
-                          ("blocking_findings", "baseline_findings_not_reported", "inventory_reconciliation", "historical_advisory_observations")}, indent=2))
+                          ("blocking_findings", "baseline_findings_not_reported", "inventory_reconciliation", "historical_advisory_observations", "historical_vendor_assessments")}, indent=2))
         return 1 if args.require_clearance and not disposition["security_candidate_clear"] else 0
     except (ValueError, OSError, KeyError, TypeError, AttributeError):
-        print("R10C3.2 security contract rejected: incomplete, malformed or inconsistent evidence", file=sys.stderr)
+        print("R10C3.3 security contract rejected: incomplete, malformed or inconsistent evidence", file=sys.stderr)
         return 1
 
 

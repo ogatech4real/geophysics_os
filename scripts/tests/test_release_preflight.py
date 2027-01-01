@@ -16,7 +16,7 @@ from release_preflight import (  # noqa: E402
     migration_index, preflight, sha256, validate_environment, validate_fly,
     validate_tracked_paths, validate_web_template, staging_check, validate_worker_configuration,
 )
-from release_security import BASELINE_FILE, build_disposition, summarize
+from release_security import BASELINE_FILE, VENDOR_REVIEW_FILE, build_disposition, summarize
 
 LOCAL = "http://127.0.0.1:54321"
 ANON = "fixture-public-key-not-real"
@@ -237,6 +237,7 @@ class EvidenceTests(unittest.TestCase):
         for name in SOURCE_FILES:
             self.write(self.root / name, "fixture\n")
         self.write(self.root / BASELINE_FILE, (Path(__file__).resolve().parents[2] / BASELINE_FILE).read_text())
+        self.write(self.root / VENDOR_REVIEW_FILE, (Path(__file__).resolve().parents[2] / VENDOR_REVIEW_FILE).read_text())
         pins = "numpy==2.0.1\nscipy==1.14.0\npydantic==2.8.2\n"
         self.write(self.root / "workers/python/requirements-runtime-py312.lock", pins)
         self.write(self.root / "engine/kernel/python/requirements.txt", pins)
@@ -279,7 +280,7 @@ class EvidenceTests(unittest.TestCase):
                 "Metadata": {"ImageID": self.image, "OS": {"Family": "ubuntu", "Name": "24.04"}},
                 "Results": [
                     {"Class": "os-pkgs", "Type": "ubuntu", "Packages": [
-                        {"Name": "libsqlite3-0", "Version": "1.0", "Release": "2", "Epoch": 1, "SrcName": "sqlite3"}],
+                        {"Name": "libsqlite3-0", "Version": "1.0", "Release": "2", "Epoch": 1, "SrcName": "sqlite3", "SrcVersion": "1.0", "SrcEpoch": 1, "SrcRelease": "2"}],
                      "Vulnerabilities": [{"Severity": "HIGH", "PkgName": "libsqlite3-0",
                                           "VulnerabilityID": "CVE-2026-119373", "InstalledVersion": "1:1.0-2"}]},
                     {"Class": "lang-pkgs", "Type": "python-pkg",
@@ -314,6 +315,7 @@ class EvidenceTests(unittest.TestCase):
             "runtime-dependencies.txt": pins.strip() + "\npip==25.0.1",
             "base-os-packages.tsv": "libsqlite3-0\t1:1.0-1",
             "worker-os-packages.tsv": "libsqlite3-0\t1:1.0-2",
+            "worker-os-source-packages.tsv": "libsqlite3-0\t1:1.0-2\tsqlite3\t1:1.0-2",
             "migration-versions.txt": "\n".join(x["version"] for x in self.before["migrations"]),
             "web-build-id.txt": "fixture-build-id",
         }.items():
@@ -390,9 +392,17 @@ class EvidenceTests(unittest.TestCase):
         for value in (ANON, SERVICE, LOCAL):
             self.assertNotIn(value, json.dumps(result))
 
-    def clean_scan(self):
+    def clean_scan(self, unrelated=True):
         raw = copy.deepcopy(self.values["image-vulnerabilities.json"])
         raw["Results"][0]["Vulnerabilities"] = []
+        if unrelated:
+            # A separate synthetic candidate with no historical source packages, not
+            # removal from the original base or a waiver of any actual advisory.
+            raw["Results"][0]["Packages"] = [{"Name": "fixture-lib", "Version": "1.0",
+                                              "SrcName": "fixture-lib", "SrcVersion": "1.0"}]
+            self.write(self.evidence / "base-os-packages.tsv", "fixture-lib\t1.0\n")
+            self.write(self.evidence / "worker-os-packages.tsv", "fixture-lib\t1.0\n")
+            self.write(self.evidence / "worker-os-source-packages.tsv", "fixture-lib\t1.0\tfixture-lib\t1.0\n")
         self.put_json("image-vulnerabilities.json", raw)
         self.put_json("image-scan-summary.json", summarize(raw, self.values["worker-image-inspect.json"][0], expected_family="ubuntu", expected_version="24.04"))
         self.put_json("security-disposition.json", build_disposition(self.root, self.evidence))
@@ -437,17 +447,49 @@ class EvidenceTests(unittest.TestCase):
         self.assertFalse(result["image_security"]["raw_high_critical_blocked"])
         self.assertTrue(result["image_security"]["public_release_blocked"])
 
-    def test_known_vendor_hold_blocks_without_scanner_finding(self):
-        self.clean_scan()
+    def test_known_vendor_holds_block_without_scanner_finding(self):
+        self.clean_scan(unrelated=False)
         raw = json.loads((self.evidence / "image-vulnerabilities.json").read_text())
-        raw["Results"][0]["Packages"].append({"Name": "libmount1", "Version": "2.39", "SrcName": "util-linux"})
-        self.write(self.evidence / "worker-os-packages.tsv", "libsqlite3-0\t1:1.0-2\nlibmount1\t2.39\n")
+        raw["Results"][0]["Packages"] = [
+            {"Name": "libsqlite3-0", "Version": "3.45.1", "Release": "1ubuntu2.15",
+             "SrcName": "sqlite3", "SrcVersion": "3.45.1", "SrcRelease": "1ubuntu2.15"},
+            {"Name": "libmount1", "Version": "2.39.3", "Release": "9ubuntu6.7",
+             "SrcName": "util-linux", "SrcVersion": "2.39.3", "SrcRelease": "9ubuntu6.7"},
+            {"Name": "libacl1", "Version": "2.3.2", "Release": "1build1.1",
+             "SrcName": "acl", "SrcVersion": "2.3.2", "SrcRelease": "1build1.1"},
+        ]
+        self.write(self.evidence / "worker-os-packages.tsv",
+                   "libsqlite3-0\t3.45.1-1ubuntu2.15\nlibmount1\t2.39.3-9ubuntu6.7\nlibacl1\t2.3.2-1build1.1\n")
+        self.write(self.evidence / "worker-os-source-packages.tsv",
+                   "libsqlite3-0\t3.45.1-1ubuntu2.15\tsqlite3\t3.45.1-1ubuntu2.15\n"
+                   "libmount1\t2.39.3-9ubuntu6.7\tutil-linux\t2.39.3-9ubuntu6.7\n"
+                   "libacl1\t2.3.2-1build1.1\tacl\t2.3.2-1build1.1\n")
         self.put_json("image-vulnerabilities.json", raw)
         self.put_json("image-scan-summary.json", summarize(raw, self.values["worker-image-inspect.json"][0],
                                                            expected_family="ubuntu", expected_version="24.04"))
         disposition = build_disposition(self.root, self.evidence)
         self.assertFalse(disposition["security_candidate_clear"])
-        self.assertEqual(disposition["vendor_holds"][0]["id"], "CVE-2026-78410")
+        self.assertEqual({a["id"] for a in disposition["vendor_holds"]},
+                         {"CVE-2026-159452", "CVE-2026-54369", "CVE-2026-78410"})
+        self.assertEqual(len(disposition["historical_vendor_assessments"]), 17)
+        self.put_json("security-disposition.json", disposition)
+        self.assertEqual(self.check()["security_disposition"]["vendor_hold_count"], 3)
+
+    def test_source_inventory_is_mandatory_and_independent(self):
+        path = self.evidence / "worker-os-source-packages.tsv"
+        original = path.read_text()
+        for line in ("", original + original, original.replace("sqlite3\t", "other\t"),
+                     original.replace("sqlite3\t1:1.0-2", "sqlite3\t1:1.0-3")):
+            with self.subTest(line=line):
+                self.write(path, line)
+                with self.assertRaises(ValueError):
+                    build_disposition(self.root, self.evidence)
+        self.write(path, original)
+        raw = copy.deepcopy(self.values["image-vulnerabilities.json"])
+        raw["Results"][0]["Packages"][0]["SrcVersion"] = "0.1"
+        self.put_json("image-vulnerabilities.json", raw)
+        with self.assertRaisesRegex(ValueError, "source versions differ"):
+            build_disposition(self.root, self.evidence)
 
     def test_wrong_runtime_or_sandbox_evidence_rejected(self):
         for key, value in (("root_read_only", False), ("tmpfs", False), ("tmp_mount_flags", ["rw"]),

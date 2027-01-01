@@ -1,6 +1,8 @@
 # Current baseline and checkpoint
 
-- Latest functional CI checkpoint: 2f8543928950b5a8f91d61b299b9475477672b11 (recovery/release-baseline), R10C3.1, CI #29 run 53190706595 succeeded (seven jobs). Retained artifact 18421844969 reproduced all 17 indexed file checksums; 54 HIGH OS-package findings (17 unique), zero CRITICAL, no reported fixes; 115 MEDIUM, 72 LOW, 23 UNKNOWN. No HIGH/CRITICAL Python findings. Batch and continuous operational acceptance retained. Security remains blocked.
+- Latest accepted functional CI checkpoint: R10C3.2, `aa1635761f707c7c4166adf4ed601db41515cbd5`, CI #30 run 53193938714, all seven jobs passed. Exact evidence artifact 18423297162 and all 18 indexed hashes checked; Ubuntu 24.04.5, Python 3.12.3, 0 HIGH/CRITICAL, 60 MEDIUM, 8 LOW, 0 UNKNOWN. Eight-job capacity in 6.720 s, 12 successful operational and three batch publications. Three historical vendor advisories unresolved; no candidate archive retained. [Independent review and exit sequence](R10C33_vendor_advisory_reconciliation.md).
+
+- Prior functional CI checkpoint: 2f8543928950b5a8f91d61b299b9475477672b11 (recovery/release-baseline), R10C3.1, CI #29 run 53190706595 succeeded (seven jobs). Retained artifact 18421844969 reproduced all 17 indexed file checksums; 54 HIGH OS-package findings (17 unique), zero CRITICAL, no reported fixes; 115 MEDIUM, 72 LOW, 23 UNKNOWN. No HIGH/CRITICAL Python findings. Batch and continuous operational acceptance retained. Security remains blocked.
 - R09C3B2 scientific checkpoint: c167ac41ddc224660b86f687714fc9db9b0c1d84 (recovery/scientific-baseline).
 - Functional CI evidence: https://github.com/ogatech4real/geophysics_os/actions/runs/53139750329 (seven jobs). 22 release preflight, 222 worker and 34 web contract tests; real Auth/Storage, queue/retry/lease recovery, Chromium upload, worker completion, verified QC summary and ZIP hashes, cross-tenant denial and failed-run export denial.
 - Prior local regression: 282 engine tests plus 30 subtests; 206 worker tests passed.
@@ -15,4 +17,6 @@
 
 - R10C3.1 candidate: fresh isolated Supabase target, tracked-source credential hygiene and owner-led rotation, provider-neutral worker contract, bounded Cloud Run Jobs candidate alongside original continuous worker. See [transition and staged gates](R10C31_cloud_transition.md). Hosted and security clearance remain blocked; no resources provisioned.
 
-- R10C3.2 candidate: signed Ubuntu 24.04 LTS public runtime, Python 3.12 isolated venv, actual restricted filesystem/kernel/security qualification in disposable CI, immutable CI #29 comparison including any reclassified prior blockers, and explicit unresolved vendor hold. New image findings and runtime evidence are pending CI. See [qualification runbook](R10C32_runtime_qualification.md). No hosted deployment authorized.
+- R10C3.2 candidate: signed Ubuntu 24.04 LTS public runtime, Python 3.12 isolated venv, actual restricted filesystem/kernel/security qualification in disposable CI, immutable CI #29 comparison including any reclassified prior blockers, and explicit unresolved vendor hold. Runtime and disposable operational evidence accepted by CI #30; security remains blocked. See [qualification runbook](R10C32_runtime_qualification.md). No hosted deployment authorized.
+
+- R10C3.3 candidate: independent source-package and source-version evidence; all 17 historical vendor advisories reconciled, exact fixed minima checked, and ignored/unevaluated cases held. Await new CI evidence. No runtime change or security clearance asserted.
