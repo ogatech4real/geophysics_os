@@ -292,7 +292,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          supabase --version
           docker --version
           if ! command -v psql >/dev/null; then
             sudo apt-get update
@@ -302,6 +301,9 @@ jobs:
           echo "QA_DIR=$qa_dir" >> "$GITHUB_ENV"
           cd "$qa_dir"
           supabase init
+          # CLI v2.84.2 --version refreshes supabase/.temp/cli-latest.
+          # Run all Supabase commands in the disposable project, never in Git.
+          supabase --version
           mkdir -p supabase/migrations
           cp "$GITHUB_WORKSPACE"/supabase/migrations/*.sql supabase/migrations/
           python3 - <<'PY'
@@ -320,6 +322,13 @@ jobs:
           pathlib.Path("expected_versions.txt").write_text("\n".join(sorted(versions)) + "\n")
           pathlib.Path(".r09a-disposable").touch()
           PY
+          # Fail early if setup/preparation unexpectedly modified release source.
+          dirty="$(git -C "$GITHUB_WORKSPACE" status --porcelain --untracked-files=all)"
+          if [[ -n "$dirty" ]]; then
+            echo "::error::Disposable Supabase preparation modified the source checkout"
+            printf '%s\n' "$dirty"
+            exit 1
+          fi
 
       - name: Replay migrations using only the local stack
         shell: bash
@@ -389,6 +398,8 @@ jobs:
           evidence="$RUNNER_TEMP/geophos-release-evidence"
           mkdir -p "$evidence"
           echo "RELEASE_EVIDENCE=$evidence" >> "$GITHUB_ENV"
+          # CI-only status diagnostic: paths/statuses, not file contents or credentials.
+          git status --short --untracked-files=all
           SUPABASE_URL="$NEXT_PUBLIC_SUPABASE_URL" python scripts/release_preflight.py preflight \
             --mode disposable --expected-revision "$GITHUB_SHA" --output "$evidence/release-preflight.json"
           test -f "$QA_DIR/.r09a-disposable"

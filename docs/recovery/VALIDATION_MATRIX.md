@@ -94,3 +94,24 @@ workflow. CI must retain `r10c1-release-evidence` including the final
 Locally passing targeted tests or a syntactically valid patch do not
 establish actual image, database, browser or hosted readiness on R10C1.
 Review the exact run and all seven jobs before recording acceptance.
+
+
+## R10C1 CI #25 failure and R10C1.1 corrective candidate
+
+[Release CI run 53133318302](https://github.com/ogatech4real/geophysics_os/actions/runs/53133318302)
+at `88f7828d76d72a705fa9050351b573be1f001795` passed all six independent
+engine/scientific jobs, 19 preflight unit tests, the initial clean checkout
+check, and actual PostgreSQL 17 migration replay. The release job stopped
+at the second preflight with a dirty checkout, before worker/image/web tests.
+The failed step did not print the changed filenames. In the pinned
+[Supabase CLI v2.84.2](https://github.com/supabase/cli/blob/v2.84.2/cmd/root.go#L143-L179),
+`--version` always checks for upgrades and writes the
+[project-local cache](https://github.com/supabase/cli/blob/v2.84.2/internal/utils/misc.go#L61-L77)
+when the current directory has a Supabase project; CI had called it from
+the repository root. The corrective candidate moves the version check
+into the disposable project and checks source cleanliness after preparation.
+The original strict preflight is unchanged; no cache is globally ignored
+or deleted and no runtime or numerical gate is relaxed. CI remains pinned
+to Python 3.12 regardless of the developer's local interpreter.
+R10C1 acceptance remains pending a successful complete release run including
+the final evidence index.

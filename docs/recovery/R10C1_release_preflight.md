@@ -23,7 +23,13 @@ secret audit. The patch deletes tracked IDE configuration from the
 checkout; back it up outside the repository beforehand if needed.
 IDEs can regenerate ignored local files. Do not commit provider secrets.
 
-The preflight is offline, stdlib Python 3.12 and cross-platform:
+The preflight is offline and uses only the Python standard library.
+Release CI is pinned to Python 3.12; the offline script requires at least
+Python 3.11 (including `tomllib` and `hashlib.file_digest`). Developers
+without 3.12 may try their installed newer Python, e.g. Windows
+`py -3.14`, for offline checks only. Do not change the pinned worker
+image or scientific environments on that account. Python 3.10 is not
+sufficient for this script. The release CI result is authoritative.
 
 ```bash
 python -m unittest discover -s scripts/tests -p test_release_preflight.py
@@ -40,7 +46,11 @@ secret configuration inside the tracked source.
 
 The disposable mode is exclusively invoked by release CI after it has
 verified the local migration ledger and provided the local Auth/Storage
-configuration. Web and worker origins must match the exact guarded
+configuration. Even `supabase --version` is invoked only after entering
+the disposable project: the pinned CLI can generate
+`supabase/.temp/cli-latest`. The source checkout must remain clean;
+CI #25 identified the root-working-directory problem and R10C1.1
+corrects it without relaxing the cleanliness gate. Web and worker origins must match the exact guarded
 loopback URL. It rejects missing, equal, placeholder or obviously
 misclassified keys, QA/AI mode misuse and incompatible health port.
 No origin, key or secret value appears in the generated record.

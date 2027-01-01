@@ -1,7 +1,7 @@
 # Operational scripts
 
 - `release_preflight.py`: offline R10C1 configuration and CI evidence contract.
-  Run from a clean committed repository using Python 3.12:
+  Run from a clean committed repository using the standard library on Python 3.11 or newer (CI uses Python 3.12; newer local interpreters are for offline checks only):
   `python scripts/release_preflight.py preflight --mode repository`.
   No service credentials or network access are required for that mode.
 - See [R10C1 release preflight](../docs/recovery/R10C1_release_preflight.md)
