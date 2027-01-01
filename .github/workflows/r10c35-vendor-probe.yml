@@ -8,6 +8,7 @@ on:
       - '.github/workflows/r10c35-vendor-probe.yml'
       - 'deploy/vendor-probe/**'
       - 'scripts/release_vendor_probe.py'
+      - 'scripts/release_probe_seed_inventory.py'
       - 'scripts/tests/test_release_vendor_probe.py'
   workflow_dispatch:
 
@@ -48,6 +49,8 @@ jobs:
           test -n "$base"
           printf '%s\n' "$base" > "$EVIDENCE/base-image-digest.txt"
           docker run --rm --network none --entrypoint sh "$base" -c 'if test -r /lib/apk/db/installed; then cat /lib/apk/db/installed; else cat /usr/lib/apk/db/installed; fi' > "$EVIDENCE/base-apk-installed.txt"
+          docker run --rm --network none --entrypoint cat "$base" /etc/apk/repositories > "$EVIDENCE/base-probe-repositories.txt"
+          python -c 'import sys; sys.path.insert(0,"scripts"); from release_vendor_probe import validate_repositories; validate_repositories(open(sys.argv[1]).read())' "$EVIDENCE/base-probe-repositories.txt"
           image="geophos-vendor-probe:$GITHUB_SHA"
           mkdir -p "$RUNNER_TEMP/geophos-vendor-empty"
           docker build --pull --no-cache --platform linux/amd64 --build-arg "PROBE_BASE=$base" --build-arg "SOURCE_REVISION=$GITHUB_SHA" --file - -t "$image" "$RUNNER_TEMP/geophos-vendor-empty" < deploy/vendor-probe/Dockerfile
@@ -66,8 +69,15 @@ jobs:
             ghcr.io/aquasecurity/trivy:0.69.3@sha256:7228e304ae0f610a1fad937baa463598cadac0c2ac4027cc68f3a8b997115689 \
             image --input /scan/probe-image.tar --scanners vuln --pkg-types os,library --list-all-pkgs --format json --output /scan/probe-vulnerabilities.json --exit-code 0 --timeout 10m
           test "$(sha256sum "$EVIDENCE/probe-image.tar" | cut -d ' ' -f 1)" = "$(cat "$EVIDENCE/probe-image-archive.sha256")"
+      - name: Inventory dormant installer seed without importing it
+        shell: bash
+        run: |
+          set -euo pipefail
+          image="geophos-vendor-probe:$GITHUB_SHA"
+          image_id="$(docker image inspect "$image" --format '{{.Id}}')"
+          docker run --rm -i --network none --read-only --cap-drop ALL --security-opt no-new-privileges=true --user 10001:10001 --entrypoint python3.12 "$image" -I - --revision "$GITHUB_SHA" --image-id "$image_id" < scripts/release_probe_seed_inventory.py > "$EVIDENCE/probe-seed-inventory.json"
       - name: Reconcile all probe packages and record exact vendor-version evidence
-        run: python scripts/release_vendor_probe.py "$EVIDENCE" --revision "$GITHUB_SHA"
+        run: python scripts/release_vendor_probe.py "$EVIDENCE" --revision "$GITHUB_SHA" --require-seed-inventory
       - name: Retain probe evidence even on failure (never retain the image)
         if: always()
         uses: actions/upload-artifact@v4

@@ -190,3 +190,10 @@ scientific scope change.
 - The probe has no application code, Supabase, provider credentials, image publication, or staging authority. Record the vendor seed-wheel dependency and other findings; separately qualify a final worker only after reviewing all 17 historical advisories and ensuring no build-tool leakage. A passing probe is package evidence only.
 
 - R10C3.5.1 regression: runner context must be absent from the probe job-level environment. First runner step initializes the disposable evidence directory via RUNNER_TEMP and exports it via GITHUB_ENV. Require actual probe image/scan evidence before further runtime decisions. Reject util-linux 2.42.3 even if it is the intermediate upstream fix; conservative minimum 2.42.4.
+
+## R10C3.5.2 repository reconciliation and dormant seed evidence
+
+- CI #35 canonical passed; recompute all 19 indexed evidence, 37 source and 27 migration hashes and exact security disposition. Preserve all existing gates.
+- Original isolated vendor probe artifact 18428521086: after correcting the expected public repository URL, replay unchanged evidence and reconcile all 45 installed OS packages with raw scan, 24 base packages retained, fixed minima for SQLite, ACL and util-linux, Python 3.12.16 linked SQLite 3.55.0, zero raw scan findings. This is target prequalification only.
+- Verify only the documented public HTTPS repository is enabled in the base and probe; reject mixed, private, legacy, non-HTTPS and spoofed endpoints. New probe runs require exact image-bound seed-wheel metadata and its evidence hash. Reject absent/malformed identity, missing or duplicate wheels and missing vendor metadata; test archive-reading without executing code. Historical replay can omit new artifacts, explicitly recording that they were not collected.
+- A zero OS-only scan is not evidence of absence of vulnerabilities in a dormant wheel, nor does it resolve all historical advisory reviews. Qualify and reconcile the complete actual worker and seed-wheel disposition before clearance.

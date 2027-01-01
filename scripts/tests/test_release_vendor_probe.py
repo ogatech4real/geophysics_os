@@ -5,10 +5,12 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from release_vendor_probe import (parse_apk_installed, upstream_at_least, reconcile_scan,
-                                  assess_targets, build_report)
+                                  assess_targets, build_report, validate_repositories, PUBLIC_WOLFI_REPOSITORY)
+from release_probe_seed_inventory import wheel_inventory
 
 
 class VendorProbeTests(unittest.TestCase):
@@ -43,6 +45,37 @@ class VendorProbeTests(unittest.TestCase):
         self.assertIn('printf \'EVIDENCE=%s\\n\' "$evidence" >> "$GITHUB_ENV"', first_step)
         self.assertIn('> "$evidence/probe-started.txt"', first_step)
         self.assertIn("${{ runner.temp }}/geophos-vendor-probe/*.json", steps)
+
+    def test_only_documented_public_repository(self):
+        self.assertEqual(validate_repositories("# comment\n" + PUBLIC_WOLFI_REPOSITORY + "/\n"),
+                         [PUBLIC_WOLFI_REPOSITORY])
+        for bad in ("", "https://packages.wolfi.dev/os", "http://apk.cgr.dev/chainguard",
+                    PUBLIC_WOLFI_REPOSITORY + ".evil.example", "https://apk.cgr.dev/private",
+                    PUBLIC_WOLFI_REPOSITORY + "\nhttps://another.example/os",
+                    PUBLIC_WOLFI_REPOSITORY + "\n" + PUBLIC_WOLFI_REPOSITORY):
+            with self.subTest(repository=bad), self.assertRaises(ValueError):
+                validate_repositories(bad)
+
+    def test_seed_wheel_inventory_reads_without_installing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            with self.assertRaises(ValueError):
+                wheel_inventory(target)
+            path = target / "pip-26.3.1-py3-none-any.whl"
+            with zipfile.ZipFile(path, "w") as archive:
+                archive.writestr("pip/_vendor/vendor.txt", "setuptools==1.2.3")
+                archive.writestr("pip/_vendor/bom.cdx.json",
+                                  json.dumps({"components":[{"name": "setuptools", "version": "1.2.3"}]}))
+                archive.writestr("pip/__init__.py", "raise RuntimeError('never execute this')")
+            result = wheel_inventory(target)
+            self.assertEqual(result[0]["name"], path.name)
+            self.assertEqual(result[0]["size_bytes"], path.stat().st_size)
+            self.assertEqual(result[0]["vendor_bom"]["components"][0]["version"], "1.2.3")
+            self.assertEqual(len(result[0]["sha256"]), 64)
+            with zipfile.ZipFile(path, "w") as archive:
+                archive.writestr("pip/_vendor/vendor.txt", "setuptools==1.2.3")
+            with self.assertRaises(ValueError):
+                wheel_inventory(target)
 
     def test_apk_parser_exact_origins(self):
         self.assertEqual(parse_apk_installed(self.apk(self.packages)), self.packages)
@@ -102,7 +135,7 @@ class VendorProbeTests(unittest.TestCase):
                 "base-apk-installed.txt": self.apk(self.base_packages),
                 "probe-apk-installed.txt": self.apk(self.packages),
                 "probe-os-release.txt": "ID=wolfi",
-                "probe-repositories.txt": "https://packages.wolfi.dev/os",
+                "probe-repositories.txt": PUBLIC_WOLFI_REPOSITORY,
                 "probe-python.json": json.dumps({"python":[3,12,16], "sqlite":"3.55.0", "openssl":"OpenSSL 4.0"}),
                 "probe-image-inspect.json": json.dumps([{"Id":self.image, "Os":"linux", "Architecture":"amd64",
                     "Config":{"Labels":{"org.opencontainers.image.revision":self.rev,
@@ -120,7 +153,31 @@ class VendorProbeTests(unittest.TestCase):
                         "security_candidate_clear", "external_staging_authorized", "deployment_authorized"):
                 self.assertIs(report[key], False)
             self.assertEqual(report["risk_exceptions_applied"], 0)
-            self.assertEqual(len(report["source_sha256"]), 6)
+            self.assertEqual(len(report["source_sha256"]), 7)
+            self.assertFalse(report["seed_inventory_collected"])
+            self.assertFalse(report["base_repository_verified"])
+            with self.assertRaises(OSError):
+                build_report(e, self.rev, self.root, require_seed_inventory=True)
+            (e/"base-probe-repositories.txt").write_text(PUBLIC_WOLFI_REPOSITORY)
+            with self.assertRaises(OSError):
+                build_report(e, self.rev, self.root, require_seed_inventory=True)
+            seed = {"schema": "geophysics-os/probe-seed-wheel/v1", "source_revision": self.rev,
+                    "probe_image_id": self.image, "security_clearance": False,
+                    "wheels": [{"name": "pip-26.3.1-py3-none-any.whl", "sha256": "f"*64,
+                                "size_bytes": 100, "vendor_manifest": "setuptools==1.2.3",
+                                "vendor_bom": {"components": [{"name": "setuptools", "version": "1.2.3"}]}}]}
+            (e/"probe-seed-inventory.json").write_text(json.dumps(seed))
+            new = build_report(e, self.rev, self.root, require_seed_inventory=True)
+            self.assertTrue(new["seed_inventory_collected"])
+            self.assertTrue(new["base_repository_verified"])
+            self.assertIn("probe-seed-inventory.json", new["evidence_sha256"])
+            self.assertFalse(new["security_candidate_clear"])
+            seed["probe_image_id"] = "sha256:" + "0"*64
+            (e/"probe-seed-inventory.json").write_text(json.dumps(seed))
+            with self.assertRaises(ValueError):
+                build_report(e, self.rev, self.root, require_seed_inventory=True)
+            seed["probe_image_id"] = self.image
+            (e/"probe-seed-inventory.json").write_text(json.dumps(seed))
             self.raw["Results"][0]["Vulnerabilities"] = [{
                 "PkgName":"busybox", "InstalledVersion":"1.37.0-r1", "Severity":"UNKNOWN",
                 "VulnerabilityID":"CVE-example"}]
