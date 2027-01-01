@@ -1,4 +1,4 @@
-"""Offline release configuration check and R10C2 CI evidence index.
+"""Offline release configuration check and R10C3 CI evidence index.
 
 This program does not contact services, deploy, read secret files or grant
 release clearance. Configuration checks are structural, not authentication.
@@ -7,6 +7,7 @@ release clearance. Configuration checks are structural, not authentication.
 from __future__ import annotations
 
 import argparse
+from datetime import datetime, timezone
 import base64
 import hashlib
 import json
@@ -16,6 +17,8 @@ import re
 import subprocess
 import sys
 import tomllib
+
+from release_security import build_disposition
 
 REVISION = re.compile(r"[0-9a-f]{40}")
 IMAGE_ID = re.compile(r"sha256:[0-9a-f]{64}")
@@ -35,6 +38,10 @@ SOURCE_FILES = (
     "apps/web/nextjs-app/package-lock.json",
     "apps/web/nextjs-app/next.config.mjs",
     "scripts/release_preflight.py",
+    "scripts/release_security.py",
+    "scripts/tests/test_release_security.py",
+    "scripts/tests/test_release_preflight.py",
+    "docs/recovery/R10C2_security_baseline.json",
     "apps/web/nextjs-app/tests/r09a-auth-storage.mjs",
     "apps/web/nextjs-app/tests/r10c2-worker-proxy.mjs",
     "apps/web/nextjs-app/tests/r10c2-operational.mjs",
@@ -54,6 +61,11 @@ EVIDENCE_FILES = (
     "migration-versions.txt",
     "web-build-id.txt",
     "operational-readiness.json",
+    "base-os-packages.tsv",
+    "worker-os-packages.tsv",
+    "worker-image-archive.sha256",
+    "web-audit.json",
+    "security-disposition.json",
 )
 
 
@@ -223,7 +235,8 @@ def load_json(path: Path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def validate_operational(report: dict, revision: str, image_id: str, env: dict, profile: dict) -> dict:
+def validate_operational(report: dict, revision: str, image_id: str, env: dict, profile: dict,
+                         require_hardening: bool = True) -> dict:
     """Reject incomplete, contradictory or foreign disposable operational evidence."""
     require(report["schema"] == "geophysics-os/operational-readiness/v1"
             and report["source_revision"] == revision and report["worker_image_id"] == image_id
@@ -253,6 +266,9 @@ def validate_operational(report: dict, revision: str, image_id: str, env: dict, 
         return isinstance(value, str) and value.startswith("r10c2-") and bool(uuid.fullmatch(value[6:]))
 
     def resources(w):
+        if require_hardening:
+            require(w.get("security") == {"cap_eff": 0, "cap_bnd": 0, "no_new_privs": 1},
+                    "Worker process hardening missing or incorrect")
         require(worker_id(w["worker_id"]) and w["memory_limit_bytes"] == cap
                 and number(w["memory_peak_bytes"], 1, cap - 1) and w["oom_kill"] == 0
                 and number(w["cpu_usage_usec"], 1) and number(w["elapsed_ms"], 1),
@@ -344,6 +360,7 @@ def validate_operational(report: dict, revision: str, image_id: str, env: dict, 
             "capacity_max_run_ms": max(r["run_ms"] for r in capacity["runs"]),
             "capacity_peak_memory_bytes": max(w["memory_peak_bytes"] for w in capacity["workers"]),
             "resource_profile": profile, "lease_deadline_accelerated": True,
+            "worker_no_capabilities_no_new_privileges": require_hardening,
             "version_rollback_tested": False, "database_restore_tested": False}
 
 
@@ -410,6 +427,14 @@ def finalize(root: Path, evidence: Path, env: dict) -> dict:
             "Production web build identity changed during integration")
     require(all((evidence / name).is_file() and (evidence / name).stat().st_size > 0
                 for name in EVIDENCE_FILES), "Incomplete release evidence")
+    try:
+        disposition = build_disposition(root, evidence)
+    except (ValueError, KeyError, TypeError, AttributeError) as error:
+        raise ContractError("R10C3 security evidence failed reconciliation") from error
+    require(disposition == load_json(evidence / "security-disposition.json"),
+            "Security disposition differs from recomputed evidence")
+    require(sha256(evidence / "worker-image.tar") == disposition["worker_archive_sha256"],
+            "Scanned worker archive changed or is absent")
     operational = validate_operational(load_json(evidence / "operational-readiness.json"),
                                        revision, image_id, env, before["worker_configuration"]["resource_profile"])
     return {
@@ -421,10 +446,94 @@ def finalize(root: Path, evidence: Path, env: dict) -> dict:
         "database": {"migration_versions": versions, "disposable_only": True},
         "image_security": {"severity_counts": counts, "public_release_blocked": blocked},
         "operational_readiness": operational,
+        "security_disposition": {"status": disposition["status"],
+                                 "security_candidate_clear": disposition["security_candidate_clear"],
+                                 "worker_archive_sha256": disposition["worker_archive_sha256"],
+                                 "risk_exceptions_applied": 0},
+
         "evidence_sha256": {name: sha256(evidence / name) for name in EVIDENCE_FILES},
         "scientific_scope": "ert_qc_only", "field_inversion_qualified": False,
         "external_staging_authorized": False, "deployment_authorized": False,
     }
+
+
+def staging_check(root: Path, evidence: Path, archive: Path) -> dict:
+    """Offline integrity/eligibility check only; never authorize hosted actions."""
+    repository = preflight(root, {}, "repository")
+    index = load_json(evidence / "release-evidence.json")
+    require(index["schema"] == "geophysics-os/release-evidence/v1"
+            and index["source_revision"] == repository["source_revision"]
+            and index["scientific_scope"] == "ert_qc_only"
+            and index["field_inversion_qualified"] is False
+            and index["external_staging_authorized"] is False
+            and index["deployment_authorized"] is False,
+            "Wrong source or scope for staging input review")
+    require(set(index["evidence_sha256"]) == set(EVIDENCE_FILES)
+            and all(sha256(evidence / name) == index["evidence_sha256"][name] for name in EVIDENCE_FILES),
+            "Retained release evidence checksum mismatch")
+    before = load_json(evidence / "release-preflight.json")
+    require(before["source_revision"] == repository["source_revision"]
+            and before["source_files"] == repository["source_files"]
+            and before["migrations"] == repository["migrations"]
+            and before["worker_configuration"] == repository["worker_configuration"]
+            and before["environment"]["mode"] == "disposable"
+            and before["deployment_authorized"] is False,
+            "Retained evidence does not match clean candidate checkout")
+    require(index["ci"]["scope"] == "disposable_release_job_evidence"
+            and all(re.fullmatch(r"[1-9][0-9]*", index["ci"][key]) for key in ("run_id", "run_attempt")),
+            "Invalid retained CI run identity")
+    try:
+        disposition = build_disposition(root, evidence)
+    except (ValueError, KeyError, TypeError, AttributeError) as error:
+        raise ContractError("Retained security evidence is inconsistent") from error
+    require(disposition == load_json(evidence / "security-disposition.json")
+            and index["security_disposition"] == {
+                "status": disposition["status"],
+                "security_candidate_clear": disposition["security_candidate_clear"],
+                "worker_archive_sha256": disposition["worker_archive_sha256"],
+                "risk_exceptions_applied": 0},
+            "Retained security disposition was changed")
+    require(disposition["security_candidate_clear"] is True
+            and index["image_security"]["public_release_blocked"] is False,
+            "Technical security gate blocks worker handoff and external staging")
+    age = (datetime.now(timezone.utc) - datetime.fromisoformat(disposition["scan_created_at"])).total_seconds()
+    require(-300 <= age <= 72 * 3600,
+            "Scan evidence is stale or future-dated; rerun current release CI before staging review")
+    image_id = disposition["worker_image_id"]
+    revision = repository["source_revision"]
+    image = load_json(evidence / "worker-image-inspect.json")[0]
+    runtime = load_json(evidence / "worker-runtime-identity.json")
+    versions = [m["version"] for m in repository["migrations"]]
+    build_id = (evidence / "web-build-id.txt").read_text().strip()
+    base = (evidence / "base-image-digest.txt").read_text().strip()
+    require(index["worker"]["local_image_id"] == image_id
+            and index["worker"]["base_digest"] == base and BASE_DIGEST.fullmatch(base)
+            and index["worker"]["registry_digest"] is None
+            and image["Config"]["User"] == "10001:10001"
+            and image["Config"]["Cmd"] == ["python", "-m", "worker.main"]
+            and runtime == {"release_revision": revision, "worker_version": revision,
+                            "engine_version": revision, "uid": 10001}
+            and index["database"]["disposable_only"] is True
+            and index["database"]["migration_versions"] == versions
+            and (evidence / "migration-versions.txt").read_text().splitlines() == versions
+            and index["web"]["build_id"] == build_id and re.fullmatch(r"[A-Za-z0-9_-]{1,128}", build_id)
+            and index["web"]["artifact_deployed"] is False
+            and index["image_security"]["severity_counts"] == disposition["image_severity_counts"],
+            "Retained evidence overclaims deployment or has mismatched runtime, migrations or image identity")
+    run_env = {"GITHUB_RUN_ID": index["ci"]["run_id"], "GITHUB_RUN_ATTEMPT": index["ci"]["run_attempt"]}
+    operational = validate_operational(load_json(evidence / "operational-readiness.json"),
+                                       repository["source_revision"], disposition["worker_image_id"],
+                                       run_env, repository["worker_configuration"]["resource_profile"])
+    require(index["operational_readiness"] == operational, "Retained operational evidence is inconsistent")
+    require(sha256(archive) == disposition["worker_archive_sha256"], "Worker archive does not match tested bytes")
+    return {"schema": "geophysics-os/staging-input-review/v1", "source_revision": repository["source_revision"],
+            "ci": index["ci"], "worker_image_id": disposition["worker_image_id"],
+            "worker_archive_sha256": disposition["worker_archive_sha256"], "technical_security_gate_clear": True,
+            "disposable_operational_evidence_valid": True, "complete_workflow_status_verified": False,
+            "registry_digest": None, "hosted_web_artifact_qualified": False,
+            "hosted_staging_qualified": False, "version_rollback_tested": False, "database_restore_tested": False,
+            "external_staging_authorized": False, "deployment_authorized": False}
+
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -437,14 +546,20 @@ def main(argv: list[str] | None = None) -> int:
     check.add_argument("--output", type=Path)
     final = sub.add_parser("finalize")
     final.add_argument("--evidence", type=Path, required=True)
+    stage = sub.add_parser("staging-check")
+    stage.add_argument("--evidence", type=Path, required=True)
+    stage.add_argument("--worker-archive", type=Path, required=True)
     args = parser.parse_args(argv)
     try:
         if args.command == "preflight":
             result = preflight(args.root, os.environ, args.mode, args.expected_revision)
             output = args.output
-        else:
+        elif args.command == "finalize":
             result = finalize(args.root, args.evidence, os.environ)
             output = args.evidence / "release-evidence.json"
+        else:
+            result = staging_check(args.root, args.evidence, args.worker_archive)
+            output = None
         encoded = json.dumps(result, indent=2, sort_keys=True) + "\n"
         if output:
             output.write_text(encoded, encoding="utf-8")

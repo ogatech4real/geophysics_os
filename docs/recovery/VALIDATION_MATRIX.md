@@ -117,7 +117,7 @@ R10C1.1 subsequently passed all seven release jobs at 5f930a1
 ([CI #26](https://github.com/ogatech4real/geophysics_os/actions/runs/53136911740));
 the final evidence index was retained. Security findings remain blocking.
 
-## R10C2 candidate acceptance (not yet accepted)
+## R10C2 acceptance (CI #27 passed on b11f8c4)
 
 | Gate | Required observed evidence |
 |---|---|
@@ -131,3 +131,24 @@ the final evidence index was retained. Security findings remain blocking.
 
 See [R10C2 operational readiness](R10C2_operational_readiness.md) for
 fault boundaries, retry budgets, measurement scope and staging prerequisites.
+
+## R10C3 candidate acceptance — security and isolated staging
+
+The actual CI #27 evidence and security review are recorded in
+[R10C3 security and staging](R10C3_security_and_staging.md).
+R10C2 artifact SHA-256 and every indexed file were independently verified.
+The 54 HIGH OS findings remain blockers (17 unique advisories).
+
+| Gate | Required evidence |
+|---|---|
+| Available security updates | Fresh stable/security updates, unchanged Python/numerical pins, complete before/after dpkg inventory and raw scan |
+| Scan coverage | Exact scanner/installed OS inventory, locked and frozen Python inventory reconciliation, complete summary, per-finding disposition; no package stripping or waivers |
+| Defense in depth | Actual R10C2 worker PID 1 zero effective/bounding capabilities and no-new-privileges; existing CPU/memory/QC/failure/tenant tests unchanged |
+| Web runtime | Existing npm audit gate, retained raw JSON and disposable web build identity |
+| Technical handoff | Zero HIGH/CRITICAL image and zero npm runtime findings; exact archive checksum and source/image identities; branch CI may record blocked state, tag CI must fail with blockers |
+| Artifacts/review | Mandatory final indexed evidence after real integration. Cleared worker archive retention only; no registry deployment, hosted web artifact or security authorization from CI |
+| Hosted staging | Explicit isolated target approval plus verified registry/web artifacts, migration/auth/storage checks, two tenants, hosted operational load/recovery, cross-version restore/rollback and reviewed release evidence |
+
+External staging and public release remain blocked unless and until all
+applicable gates are actually observed and authorized. No capability or
+scientific scope change.

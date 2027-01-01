@@ -2,6 +2,12 @@
 ARG PYTHON_BASE=python:3.12-slim-trixie
 FROM ${PYTHON_BASE}
 ARG SOURCE_REVISION
+# Apply available upgrades from the signed, configured stable/security repos.
+# No package stripping, distribution mixing, insecure source or scanner override.
+RUN apt-get -o APT::Update::Error-Mode=any update \
+    && DEBIAN_FRONTEND=noninteractive apt-get -y --no-install-recommends upgrade \
+    && apt-get check \
+    && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY workers/python/requirements-runtime-py312.lock /app/requirements-runtime.lock
 COPY engine/kernel/python/requirements.txt /app/engine-requirements.txt

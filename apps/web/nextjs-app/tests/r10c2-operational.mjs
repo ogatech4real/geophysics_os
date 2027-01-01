@@ -52,7 +52,9 @@ const cgProbe = [
   "p=pathlib.Path('/sys/fs/cgroup')",
   "read=lambda n:(p/n).read_text().strip()",
   "kv=lambda n:dict((k,int(v)) for k,v in (line.split() for line in read(n).splitlines()))",
-  "print(json.dumps(dict(memory_peak_bytes=int(read('memory.peak')),memory_limit_bytes=int(read('memory.max')),oom_kill=kv('memory.events')['oom_kill'],cpu_usage_usec=kv('cpu.stat')['usage_usec'],cpu_max=read('cpu.max'))))",
+  "status=dict(line.split(':',1) for line in pathlib.Path('/proc/1/status').read_text().splitlines() if ':' in line)",
+  "security=dict(cap_eff=int(status['CapEff'].strip(),16),cap_bnd=int(status['CapBnd'].strip(),16),no_new_privs=int(status['NoNewPrivs'].strip()))",
+  "print(json.dumps(dict(security=security,memory_peak_bytes=int(read('memory.peak')),memory_limit_bytes=int(read('memory.max')),oom_kill=kv('memory.events')['oom_kill'],cpu_usage_usec=kv('cpu.stat')['usage_usec'],cpu_max=read('cpu.max'))))",
 ].join("\n");
 
 export async function verifyOperationalReadiness({makeUser,request,ok,admin}) {
@@ -94,6 +96,7 @@ export async function verifyOperationalReadiness({makeUser,request,ok,admin}) {
     containers.add(id); // Register before launch, including partial failure.
     await docker(["run","-d","--network","host","--name",id,"--label","geophos.qa=r10c2",
       "--memory=512m","--memory-swap=512m","--cpus=1",
+      "--cap-drop=ALL","--security-opt=no-new-privileges=true",
       "-e","SUPABASE_URL","-e","SUPABASE_SERVICE_ROLE_KEY","-e","WORKER_ID",
       "-e","HEALTH_PORT="+port,"-e","OPENAI_API_KEY=",imageId],
       {...process.env,SUPABASE_URL:p?.origin ?? local,WORKER_ID:id});
@@ -112,6 +115,8 @@ export async function verifyOperationalReadiness({makeUser,request,ok,admin}) {
   async function metrics(w) {
     assert.ok(await inspect(w));
     const m = JSON.parse(await docker(["exec",w.id,"python","-c",cgProbe]));
+    assert.deepEqual(m.security,{cap_eff:0,cap_bnd:0,no_new_privs:1},
+      "Actual worker process must have no Linux capabilities or privilege elevation");
     assert.equal(m.memory_limit_bytes,cap);
     assert.ok(Number.isSafeInteger(m.memory_peak_bytes) && m.memory_peak_bytes>0 && m.memory_peak_bytes<cap);
     assert.equal(m.oom_kill,0);

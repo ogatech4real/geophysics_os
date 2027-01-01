@@ -278,8 +278,8 @@ jobs:
             engine/kernel/python/requirements.txt
             workers/python/requirements-runtime-py312.lock
 
-      - name: Validate R10C2 release configuration and evidence contracts
-        run: python -m unittest discover -s scripts/tests -p test_release_preflight.py
+      - name: Validate R10C3 release configuration, security and evidence contracts
+        run: python -m unittest discover -s scripts/tests -p "test_release_*.py"
 
       - name: Check clean repository and deployment configuration before service startup
         run: python scripts/release_preflight.py preflight --mode repository --expected-revision "$GITHUB_SHA"
@@ -427,35 +427,34 @@ jobs:
           base="$(docker image inspect "$base_tag" --format '{{index .RepoDigests 0}}')"
           test -n "$base"
           image="geophos-worker:$GITHUB_SHA"
-          docker build --pull --platform linux/amd64 --build-arg "PYTHON_BASE=$base" --build-arg "SOURCE_REVISION=$GITHUB_SHA" \
+          docker run --rm --entrypoint dpkg-query "$base" -W -f='${db:Status-Abbrev}\t${Package}\t${Version}\n' | awk -F '\t' 'substr($1,2,1)=="i" {print $2 "\t" $3}' | LC_ALL=C sort > "$evidence/base-os-packages.tsv"
+          docker build --pull --no-cache --platform linux/amd64 --build-arg "PYTHON_BASE=$base" --build-arg "SOURCE_REVISION=$GITHUB_SHA" \
             -f workers/python/Dockerfile -t "$image" .
           echo "GEO_R10A_WORKER_IMAGE=$image" >> "$GITHUB_ENV"
           printf '%s\n' "$base" > "$evidence/base-image-digest.txt"
           docker image inspect "$image" > "$evidence/worker-image-inspect.json"
+          docker run --rm --entrypoint dpkg-query "$image" -W -f='${db:Status-Abbrev}\t${Package}\t${Version}\n' | awk -F '\t' 'substr($1,2,1)=="i" {print $2 "\t" $3}' | LC_ALL=C sort > "$evidence/worker-os-packages.tsv"
           docker run --rm "$image" python -c 'import platform; info=platform.freedesktop_os_release(); assert info["ID"]=="debian" and info["VERSION_ID"]=="13" and platform.machine()=="x86_64"; print(info["PRETTY_NAME"])' > "$evidence/worker-os.txt"
           docker run --rm "$image" python -m pip check
-          docker run --rm "$image" python -m pip freeze > "$evidence/runtime-dependencies.txt"
+          docker run --rm "$image" python -m pip freeze --all > "$evidence/runtime-dependencies.txt"
           docker run --rm "$image" python -c 'import os,sys,numpy,scipy,pydantic; assert sys.version_info[:2]==(3,12) and os.getuid()==10001; assert (numpy.__version__,scipy.__version__,pydantic.__version__)==("2.0.1","1.14.0","2.8.2")'
           docker run --rm -e SUPABASE_URL=http://127.0.0.1:9 -e SUPABASE_SERVICE_ROLE_KEY=local-test-only \
             -e "EXPECTED_SOURCE_REVISION=$GITHUB_SHA" -e WORKER_VERSION=override -e ENGINE_VERSION=override "$image" \
             python -c 'import json,os; from worker.config import RELEASE_REVISION,WORKER_VERSION,ENGINE_VERSION; assert RELEASE_REVISION==WORKER_VERSION==ENGINE_VERSION==os.environ["EXPECTED_SOURCE_REVISION"]; print(json.dumps({"release_revision":RELEASE_REVISION,"worker_version":WORKER_VERSION,"engine_version":ENGINE_VERSION,"uid":os.getuid()}))' > "$evidence/worker-runtime-identity.json"
           # Never export credentials or the source tree to a scanner.
           docker save -o "$evidence/worker-image.tar" "$image"
+          sha256sum "$evidence/worker-image.tar" | cut -d ' ' -f 1 > "$evidence/worker-image-archive.sha256"
 
       - name: Scan built image and record vulnerability gate
         shell: bash
         run: |
           set -euo pipefail
           evidence="$RELEASE_EVIDENCE"
-          trap 'rm -f "$evidence/worker-image.tar"' EXIT
           docker run --rm --platform linux/amd64 -v "$evidence:/scan" \
             ghcr.io/aquasecurity/trivy:0.69.3@sha256:7228e304ae0f610a1fad937baa463598cadac0c2ac4027cc68f3a8b997115689 \
             image --input /scan/worker-image.tar --scanners vuln --pkg-types os,library --list-all-pkgs --format json --output /scan/image-vulnerabilities.json --exit-code 0 --timeout 10m
-          gate=()
-          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
-            gate+=(--require-clearance)
-          fi
-          python workers/python/image_security_report.py "$evidence" "${gate[@]}"
+          test "$(sha256sum "$evidence/worker-image.tar" | cut -d ' ' -f 1)" = "$(cat "$evidence/worker-image-archive.sha256")"
+          python workers/python/image_security_report.py "$evidence"
 
       - name: Verify built worker is live but not ready without dependencies
         shell: bash
@@ -465,7 +464,7 @@ jobs:
           set -euo pipefail
           name="geophos-unavailable-$GITHUB_RUN_ID"
           trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
-          docker run -d --network host --name "$name" -e SUPABASE_URL -e SUPABASE_SERVICE_ROLE_KEY \
+          docker run -d --network host --name "$name" --cap-drop=ALL --security-opt=no-new-privileges=true -e SUPABASE_URL -e SUPABASE_SERVICE_ROLE_KEY \
             -e HEALTH_PORT=18082 -e OPENAI_API_KEY= "$GEO_R10A_WORKER_IMAGE" >/dev/null
           for i in $(seq 1 60); do
             if curl -fsS --max-time 2 http://127.0.0.1:18082/health >/dev/null; then
@@ -486,7 +485,10 @@ jobs:
           npm run build
           test -s .next/BUILD_ID
           cp .next/BUILD_ID "$RELEASE_EVIDENCE/web-build-id.txt"
-          npm audit --omit=dev --audit-level=low
+          npm audit --omit=dev --audit-level=low --json > "$RELEASE_EVIDENCE/web-audit.json"
+
+      - name: Reconcile full security inventory and disposition (no waivers)
+        run: python scripts/release_security.py "$RELEASE_EVIDENCE"
 
       - name: Install pinned Playwright Chromium for browser acceptance
         working-directory: apps/web/nextjs-app
@@ -505,21 +507,52 @@ jobs:
         run: npm run test:integration:r09a
 
       - name: Index exact disposable release evidence after integration
+        id: index
         shell: bash
         run: |
           set -euo pipefail
           SUPABASE_URL="$NEXT_PUBLIC_SUPABASE_URL" python scripts/release_preflight.py finalize --evidence "$RELEASE_EVIDENCE"
+          python - <<'PYCODE'
+          import json, os, pathlib
+          evidence = json.loads((pathlib.Path(os.environ["RELEASE_EVIDENCE"]) / "release-evidence.json").read_text())
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write("worker_candidate=" + str(evidence["security_disposition"]["security_candidate_clear"]).lower() + "\n")
+          PYCODE
 
-      - name: Retain release image, operational evidence and security findings
+      - name: Enforce unwaived release-tag security gate
+        if: startsWith(github.ref, 'refs/tags/')
+        run: python scripts/release_security.py "$RELEASE_EVIDENCE" --require-clearance
+
+      - name: Retain release image identity, operational evidence and security findings
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: r10c2-release-evidence
+          name: r10c3-release-evidence
           path: |
             ${{ runner.temp }}/geophos-release-evidence/*.json
             ${{ runner.temp }}/geophos-release-evidence/*.txt
+            ${{ runner.temp }}/geophos-release-evidence/*.tsv
+            ${{ runner.temp }}/geophos-release-evidence/*.sha256
           if-no-files-found: ignore
           retention-days: 30
+
+      # Archive retention is neither registry publication nor deployment approval.
+      # Never transfer the disposable Next.js build (public variables are embedded).
+      - name: Retain exact scanned worker archive only when technical security gate clears
+        if: success() && steps.index.outputs.worker_candidate == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/recovery/release-baseline'
+        uses: actions/upload-artifact@v4
+        with:
+          name: r10c3-scanned-worker-candidate
+          path: ${{ runner.temp }}/geophos-release-evidence/worker-image.tar
+          if-no-files-found: error
+          compression-level: 6
+          retention-days: 30
+
+      - name: Remove local worker archive
+        if: always()
+        shell: bash
+        run: |
+          rm -f "$RUNNER_TEMP/geophos-release-evidence/worker-image.tar"
 
       - name: Remove R10C2 fixture containers
         if: always()

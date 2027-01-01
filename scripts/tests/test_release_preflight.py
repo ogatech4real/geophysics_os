@@ -1,7 +1,8 @@
-"""Offline regression tests for R10C1 (no services or real credentials)."""
+"""Offline release regression tests (no services or real credentials)."""
 
 import base64
 import copy
+from datetime import datetime, timezone
 import json
 from pathlib import Path
 import subprocess
@@ -13,8 +14,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from release_preflight import (  # noqa: E402
     ContractError, EVIDENCE_FILES, SOURCE_FILES, finalize, key_role_sanity,
     migration_index, preflight, sha256, validate_environment, validate_fly,
-    validate_tracked_paths, validate_web_template,
+    validate_tracked_paths, validate_web_template, staging_check,
 )
+from release_security import BASELINE_FILE, build_disposition, summarize
 
 LOCAL = "http://127.0.0.1:54321"
 ANON = "fixture-public-key-not-real"
@@ -158,7 +160,8 @@ def operational_fixture(revision, image):
     def metrics(n):
         return {"worker_id": wid(n), "memory_limit_bytes": 512 * 1024 * 1024,
                 "memory_peak_bytes": 120 * 1024 * 1024, "oom_kill": 0,
-                "cpu_usage_usec": 1000000, "cpu_max": "100000 100000", "elapsed_ms": 45000}
+                "cpu_usage_usec": 1000000, "cpu_max": "100000 100000", "elapsed_ms": 45000,
+                "security": {"cap_eff": 0, "cap_bnd": 0, "no_new_privs": 1}}
 
     def run(n, tenant, worker, rows=5, attempt=1, fmt="csv"):
         return {"run_id": uid(n), "job_id": uid(n+100), "tenant": uid(tenant),
@@ -212,6 +215,10 @@ class EvidenceTests(unittest.TestCase):
         self.evidence.mkdir()
         for name in SOURCE_FILES:
             self.write(self.root / name, "fixture\n")
+        self.write(self.root / BASELINE_FILE, (Path(__file__).resolve().parents[2] / BASELINE_FILE).read_text())
+        pins = "numpy==2.0.1\nscipy==1.14.0\npydantic==2.8.2\n"
+        self.write(self.root / "workers/python/requirements-runtime-py312.lock", pins)
+        self.write(self.root / "engine/kernel/python/requirements.txt", pins)
         self.write(self.root / ".gitignore", ".next/\n")
         self.write(self.root / "fly.toml", FLY)
         self.write(self.root / "apps/web/nextjs-app/.env.example", TEMPLATE)
@@ -236,21 +243,41 @@ class EvidenceTests(unittest.TestCase):
             "worker-runtime-identity.json": {"release_revision": self.revision,
                                               "worker_version": self.revision,
                                               "engine_version": self.revision, "uid": 10001},
-            "image-vulnerabilities.json": {"Metadata": {"ImageID": self.image},
-                                           "Results": [{"Vulnerabilities": [{"Severity": "HIGH"}]}]},
-            "image-scan-summary.json": {"image_id": self.image, "public_release_blocked": True,
-                                        "severity_counts": {"UNKNOWN": 0, "LOW": 0, "MEDIUM": 0, "HIGH": 1, "CRITICAL": 0}},
+            "image-vulnerabilities.json": {
+                "CreatedAt": datetime.now(timezone.utc).isoformat(),
+                "Metadata": {"ImageID": self.image, "OS": {"Family": "debian", "Name": "13.8"}},
+                "Results": [
+                    {"Class": "os-pkgs", "Type": "debian", "Packages": [
+                        {"Name": "libsqlite3-0", "Version": "1.0", "Release": "2", "Epoch": 1, "SrcName": "sqlite3"}],
+                     "Vulnerabilities": [{"Severity": "HIGH", "PkgName": "libsqlite3-0",
+                                          "VulnerabilityID": "CVE-2026-119373", "InstalledVersion": "1:1.0-2"}]},
+                    {"Class": "lang-pkgs", "Type": "python-pkg",
+                     "Packages": [{"Name": k, "Version": v} for k, v in
+                                  (("numpy", "2.0.1"), ("scipy", "1.14.0"), ("pydantic", "2.8.2"), ("pip", "25.0.1"))]},
+                ],
+            },
+            "web-audit.json": {"auditReportVersion": 2, "vulnerabilities": {},
+                               "metadata": {"vulnerabilities": dict.fromkeys(
+                                   ("info", "low", "moderate", "high", "critical", "total"), 0)}},
         }
+        self.values["image-scan-summary.json"] = summarize(self.values["image-vulnerabilities.json"],
+                                                            self.values["worker-image-inspect.json"][0])
         for name, value in self.values.items():
             self.put_json(name, value)
         for name, contents in {
             "base-image-digest.txt": "python@sha256:" + "b" * 64,
             "worker-os.txt": "Debian 13",
-            "runtime-dependencies.txt": "fixture==1.0",
+            "runtime-dependencies.txt": pins.strip() + "\npip==25.0.1",
+            "base-os-packages.tsv": "libsqlite3-0\t1:1.0-1",
+            "worker-os-packages.tsv": "libsqlite3-0\t1:1.0-2",
             "migration-versions.txt": "\n".join(x["version"] for x in self.before["migrations"]),
             "web-build-id.txt": "fixture-build-id",
         }.items():
             self.write(self.evidence / name, contents + "\n")
+        self.archive = self.evidence / "worker-image.tar"
+        self.archive.write_bytes(b"fixture archive bytes; not a live Docker image")
+        self.write(self.evidence / "worker-image-archive.sha256", sha256(self.archive) + "\n")
+        self.put_json("security-disposition.json", build_disposition(self.root, self.evidence))
         self.build = self.root / "apps/web/nextjs-app/.next/BUILD_ID"
         self.write(self.build, "fixture-build-id")
 
@@ -303,15 +330,93 @@ class EvidenceTests(unittest.TestCase):
         for value in (ANON, SERVICE, LOCAL):
             self.assertNotIn(value, json.dumps(result))
 
-    def test_clean_scan_still_does_not_authorize_deployment(self):
+    def clean_scan(self):
         raw = copy.deepcopy(self.values["image-vulnerabilities.json"])
         raw["Results"][0]["Vulnerabilities"] = []
         self.put_json("image-vulnerabilities.json", raw)
-        summary = copy.deepcopy(self.values["image-scan-summary.json"])
-        summary["severity_counts"]["HIGH"] = 0
-        summary["public_release_blocked"] = False
-        self.put_json("image-scan-summary.json", summary)
-        self.assertFalse(self.check()["deployment_authorized"])
+        self.put_json("image-scan-summary.json", summarize(raw, self.values["worker-image-inspect.json"][0]))
+        self.put_json("security-disposition.json", build_disposition(self.root, self.evidence))
+
+    def test_clean_scan_still_does_not_authorize_deployment(self):
+        self.clean_scan()
+        result = self.check()
+        self.assertTrue(result["security_disposition"]["security_candidate_clear"])
+        self.assertFalse(result["deployment_authorized"])
+        self.assertFalse(result["external_staging_authorized"])
+
+    def test_security_disposition_preserves_and_classifies_blockers(self):
+        disposition = build_disposition(self.root, self.evidence)
+        self.assertEqual(disposition["persistent_blocking_findings"], 1)
+        self.assertEqual(disposition["new_blocking_findings"], 0)
+        self.assertEqual(disposition["blocking_findings"][0]["disposition"], "blocked_no_scanner_reported_fix")
+        self.assertTrue(disposition["findings_not_reported_are_not_proven_fixed"])
+        self.assertFalse(disposition["security_candidate_clear"])
+        self.assertEqual(disposition["risk_exceptions_applied"], 0)
+        raw = copy.deepcopy(self.values["image-vulnerabilities.json"])
+        raw["Results"][0]["Vulnerabilities"][0].update(
+            VulnerabilityID="CVE-2026-999999", FixedVersion="1:1.1-1")
+        self.put_json("image-vulnerabilities.json", raw)
+        self.put_json("image-scan-summary.json", summarize(raw, self.values["worker-image-inspect.json"][0]))
+        disposition = build_disposition(self.root, self.evidence)
+        self.assertEqual(disposition["persistent_blocking_findings"], 0)
+        self.assertEqual(disposition["new_blocking_findings"], 1)
+        self.assertEqual(disposition["blocking_findings"][0]["disposition"], "upgrade_and_rescan_required")
+        self.assertFalse(disposition["security_candidate_clear"])
+
+    def test_web_audit_finding_blocks_even_if_image_clean(self):
+        self.clean_scan()
+        audit = copy.deepcopy(self.values["web-audit.json"])
+        audit["vulnerabilities"]["example"] = {"severity": "info"}
+        audit["metadata"]["vulnerabilities"].update(info=1, total=1)
+        self.put_json("web-audit.json", audit)
+        disposition = build_disposition(self.root, self.evidence)
+        self.assertFalse(disposition["security_candidate_clear"])
+        self.put_json("security-disposition.json", disposition)
+        self.put_json("release-evidence.json", self.check())
+        with self.assertRaisesRegex(ContractError, "Technical security gate blocks"):
+            staging_check(self.root, self.evidence, self.archive)
+
+    def test_staging_check_blocks_known_findings_even_with_matching_archive(self):
+        self.put_json("release-evidence.json", self.check())
+        with self.assertRaisesRegex(ContractError, "Technical security gate blocks"):
+            staging_check(self.root, self.evidence, self.archive)
+
+    def test_staging_check_clean_only_qualifies_inputs_and_checks_exact_archive(self):
+        self.clean_scan()
+        self.put_json("release-evidence.json", self.check())
+        review = staging_check(self.root, self.evidence, self.archive)
+        self.assertTrue(review["technical_security_gate_clear"])
+        for key in ("complete_workflow_status_verified", "hosted_staging_qualified",
+                    "hosted_web_artifact_qualified", "external_staging_authorized", "deployment_authorized",
+                    "version_rollback_tested", "database_restore_tested"):
+            self.assertFalse(review[key])
+        self.archive.write_bytes(b"changed")
+        with self.assertRaisesRegex(ContractError, "archive"):
+            staging_check(self.root, self.evidence, self.archive)
+
+    def test_staging_check_rejects_stale_scan(self):
+        self.values["image-vulnerabilities.json"]["CreatedAt"] = "2020-01-01T12:00:00Z"
+        self.clean_scan()
+        self.put_json("release-evidence.json", self.check())
+        with self.assertRaisesRegex(ContractError, "stale"):
+            staging_check(self.root, self.evidence, self.archive)
+
+    def test_staging_check_rejects_checksum_tampering(self):
+        self.clean_scan()
+        self.put_json("release-evidence.json", self.check())
+        self.write(self.evidence / "web-build-id.txt", "changed")
+        with self.assertRaisesRegex(ContractError, "checksum"):
+            staging_check(self.root, self.evidence, self.archive)
+
+    def test_security_disposition_and_archive_are_mandatory(self):
+        original = build_disposition(self.root, self.evidence)
+        self.put_json("security-disposition.json", {**original, "security_candidate_clear": True})
+        with self.assertRaisesRegex(ContractError, "Security disposition"):
+            self.check()
+        self.put_json("security-disposition.json", original)
+        self.archive.write_bytes(b"changed")
+        with self.assertRaisesRegex(ContractError, "archive"):
+            self.check()
 
     def test_source_and_ledger_changes_rejected(self):
         self.write(self.root / "fly.toml", FLY + "# altered\n")
@@ -384,6 +489,9 @@ class EvidenceTests(unittest.TestCase):
             (("capacity", "workers", 0, "memory_peak_bytes"), 512*1024*1024),
             (("capacity", "workers", 1, "oom_kill"), 1),
             (("capacity", "workers", 0, "cpu_max"), "200000 100000"),
+            (("capacity", "workers", 0, "security", "cap_bnd"), 1),
+            (("dependencies", "worker", "security", "no_new_privs"), 0),
+            (("rollback", "worker", "security", "cap_eff"), 1),
             (("capacity", "runs", 0, "verified_files"), 5),
             (("capacity", "runs", 0, "rows"), 6),
             (("capacity", "runs", 1, "job_id"), original["capacity"]["runs"][0]["job_id"]),

@@ -3,7 +3,7 @@
 ## Position and constraints
 
 R10C1.1 is accepted at `5f930a109592a63d52c8fcea82044b66f7e77bf4` ([Release CI #26](https://github.com/ogatech4real/geophysics_os/actions/runs/53136911740)).
-R10C2 is a **single candidate increment**. Acceptance requires all seven
+R10C2 is accepted at `b11f8c4` (CI #27; all seven jobs passed). Its original acceptance required all seven
 canonical Release CI jobs, the retained operational report and the final
 release evidence index from its exact new revision. It does not change
 the API, worker, migration chain, scientific implementation or admission
@@ -61,7 +61,7 @@ throughput remain unqualified.
 
 ## Evidence and release gates
 
-The mandatory release artifact is `r10c2-release-evidence`. The detailed
+The accepted R10C2 release artifact is `r10c2-release-evidence`. R10C3 retains the same contract and adds hardening evidence; see [security and staging](R10C3_security_and_staging.md). The detailed
 `operational-readiness.json` is written only after successful completion and
 fixture cleanup; failed runs retain a safe stage-labelled
 `operational-readiness-failure.json` when the harness reaches its guarded
