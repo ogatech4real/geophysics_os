@@ -12,7 +12,7 @@ from pathlib import Path
 SEVERITIES = ("UNKNOWN", "LOW", "MEDIUM", "HIGH", "CRITICAL")
 
 
-def summarize(report: dict, image: dict, expected_debian_major: str = "13") -> dict:
+def summarize(report: dict, image: dict, expected_debian_major: str = "13", *, expected_family: str = "debian", expected_version: str | None = None) -> dict:
     """Verify scan identity and coverage, then count all reported findings."""
     metadata = report.get("Metadata") or {}
     os_info = metadata.get("OS") or {}
@@ -20,9 +20,11 @@ def summarize(report: dict, image: dict, expected_debian_major: str = "13") -> d
         raise ValueError("Scan image identity does not match built image")
     if image.get("Os") != "linux" or image.get("Architecture") != "amd64":
         raise ValueError("Unexpected release image platform")
-    if (os_info.get("Family") != "debian"
-            or str(os_info.get("Name", "")).split(".")[0] != expected_debian_major):
-        raise ValueError("Unexpected scanned Debian release")
+    expected_version = expected_version or expected_debian_major
+    name = str(os_info.get("Name", ""))
+    if (expected_family not in {"debian", "ubuntu"} or os_info.get("Family") != expected_family
+            or (name.split(".")[0] if expected_family == "debian" else name) != expected_version):
+        raise ValueError("Unexpected scanned OS release")
     if not report.get("Results"):
         raise ValueError("Missing scan results")
 
@@ -34,7 +36,7 @@ def summarize(report: dict, image: dict, expected_debian_major: str = "13") -> d
     for result in report["Results"]:
         kind = result.get("Class") or "unknown"
         packages = result.get("Packages") or []
-        if kind == "os-pkgs" and result.get("Type") == "debian" and packages:
+        if kind == "os-pkgs" and result.get("Type") == expected_family and packages:
             os_inventory = True
         if kind == "lang-pkgs" and result.get("Type") == "python-pkg":
             python_packages.update(str(p.get("Name", "")).lower() for p in packages)
@@ -57,7 +59,7 @@ def summarize(report: dict, image: dict, expected_debian_major: str = "13") -> d
                     "class": kind,
                 })
     if not os_inventory or not {"numpy", "scipy", "pydantic"}.issubset(python_packages):
-        raise ValueError("Incomplete Debian or Python runtime inventory")
+        raise ValueError("Incomplete OS or Python runtime inventory")
 
     blocking_findings.sort(
         key=lambda v: (v["severity"] != "CRITICAL", str(v["package"]), str(v["id"]))
@@ -83,11 +85,13 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("evidence", type=Path)
     parser.add_argument("--expected-debian-major", default="13")
+    parser.add_argument("--expected-family", choices=("debian", "ubuntu"), default="debian")
+    parser.add_argument("--expected-version")
     parser.add_argument("--require-clearance", action="store_true")
     args = parser.parse_args(argv)
     report = json.loads((args.evidence / "image-vulnerabilities.json").read_text())
     image = json.loads((args.evidence / "worker-image-inspect.json").read_text())[0]
-    summary = summarize(report, image, args.expected_debian_major)
+    summary = summarize(report, image, args.expected_debian_major, expected_family=args.expected_family, expected_version=args.expected_version)
     (args.evidence / "image-scan-summary.json").write_text(
         json.dumps(summary, indent=2) + "\n"
     )

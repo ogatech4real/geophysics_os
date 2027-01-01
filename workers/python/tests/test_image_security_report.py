@@ -95,3 +95,18 @@ def test_candidate_and_public_release_gate_are_distinct(report, image, tmp_path,
     assert main([str(tmp_path), "--require-clearance"]) == 1
     summary = json.loads((tmp_path / "image-scan-summary.json").read_text())
     assert summary["public_release_blocked"]
+
+
+def test_ubuntu_candidate_requires_exact_vendor_release(report, image):
+    report["Metadata"]["OS"] = {"Family": "ubuntu", "Name": "24.04"}
+    report["Results"][0]["Type"] = "ubuntu"
+    assert not summarize(report, image, expected_family="ubuntu",
+                         expected_version="24.04")["public_release_blocked"]
+    for version in ("22.04", "26.04", "24"):
+        with pytest.raises(ValueError):
+            summarize(report, image, expected_family="ubuntu", expected_version=version)
+    with pytest.raises(ValueError):
+        summarize(report, image)
+    report["Results"][0]["Type"] = "debian"
+    with pytest.raises(ValueError):
+        summarize(report, image, expected_family="ubuntu", expected_version="24.04")

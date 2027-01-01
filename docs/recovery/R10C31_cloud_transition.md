@@ -193,3 +193,5 @@ credential/configuration contracts; the actual Docker and real disposable
 Supabase gates must still run in GitHub. Hosted scheduling and billing,
 modern-key Auth/Storage, restore, full lease duration, and provider
 deployment are not proven. No scientific scope change.
+
+**Subsequent increment:** [R10C3.2 runtime qualification](R10C32_runtime_qualification.md) supersedes the R10C3.1 Debian candidate configuration; the vendor-hold and no-waiver boundary remain.

@@ -422,7 +422,7 @@ jobs:
           evidence="$RELEASE_EVIDENCE"
           test -s "$evidence/release-preflight.json"
           base_tag="$(sed -n 's/^ARG PYTHON_BASE=//p' workers/python/Dockerfile)"
-          test "$base_tag" = python:3.12-slim-trixie
+          test "$base_tag" = ubuntu:24.04
           docker pull --platform linux/amd64 "$base_tag"
           base="$(docker image inspect "$base_tag" --format '{{index .RepoDigests 0}}')"
           test -n "$base"
@@ -434,13 +434,15 @@ jobs:
           printf '%s\n' "$base" > "$evidence/base-image-digest.txt"
           docker image inspect "$image" > "$evidence/worker-image-inspect.json"
           docker run --rm --entrypoint dpkg-query "$image" -W -f='${db:Status-Abbrev}\t${Package}\t${Version}\n' | awk -F '\t' 'substr($1,2,1)=="i" {print $2 "\t" $3}' | LC_ALL=C sort > "$evidence/worker-os-packages.tsv"
-          docker run --rm "$image" python -c 'import platform; info=platform.freedesktop_os_release(); assert info["ID"]=="debian" and info["VERSION_ID"]=="13" and platform.machine()=="x86_64"; print(info["PRETTY_NAME"])' > "$evidence/worker-os.txt"
+          docker run --rm "$image" python -c 'import platform; info=platform.freedesktop_os_release(); assert info["ID"]=="ubuntu" and info["VERSION_ID"]=="24.04" and platform.machine()=="x86_64"; print(info["PRETTY_NAME"])' > "$evidence/worker-os.txt"
           docker run --rm "$image" python -m pip check
           docker run --rm "$image" python -m pip freeze --all > "$evidence/runtime-dependencies.txt"
           docker run --rm "$image" python -c 'import os,sys,numpy,scipy,pydantic; assert sys.version_info[:2]==(3,12) and os.getuid()==10001; assert (numpy.__version__,scipy.__version__,pydantic.__version__)==("2.0.1","1.14.0","2.8.2")'
           docker run --rm -e SUPABASE_URL=http://127.0.0.1:9 -e SUPABASE_SERVICE_ROLE_KEY=local-test-only \
             -e "EXPECTED_SOURCE_REVISION=$GITHUB_SHA" -e WORKER_VERSION=override -e ENGINE_VERSION=override "$image" \
             python -c 'import json,os; from worker.config import RELEASE_REVISION,WORKER_VERSION,ENGINE_VERSION; assert RELEASE_REVISION==WORKER_VERSION==ENGINE_VERSION==os.environ["EXPECTED_SOURCE_REVISION"]; print(json.dumps({"release_revision":RELEASE_REVISION,"worker_version":WORKER_VERSION,"engine_version":ENGINE_VERSION,"uid":os.getuid()}))' > "$evidence/worker-runtime-identity.json"
+          docker run --rm --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m,mode=1777 \
+            --cap-drop=ALL --security-opt=no-new-privileges=true "$image" python /app/runtime_qualification.py > "$evidence/runtime-qualification.json"
           # Never export credentials or the source tree to a scanner.
           docker save -o "$evidence/worker-image.tar" "$image"
           sha256sum "$evidence/worker-image.tar" | cut -d ' ' -f 1 > "$evidence/worker-image-archive.sha256"
@@ -454,7 +456,7 @@ jobs:
             ghcr.io/aquasecurity/trivy:0.69.3@sha256:7228e304ae0f610a1fad937baa463598cadac0c2ac4027cc68f3a8b997115689 \
             image --input /scan/worker-image.tar --scanners vuln --pkg-types os,library --list-all-pkgs --format json --output /scan/image-vulnerabilities.json --exit-code 0 --timeout 10m
           test "$(sha256sum "$evidence/worker-image.tar" | cut -d ' ' -f 1)" = "$(cat "$evidence/worker-image-archive.sha256")"
-          python workers/python/image_security_report.py "$evidence"
+          python workers/python/image_security_report.py "$evidence" --expected-family ubuntu --expected-version 24.04
 
       - name: Verify built worker is live but not ready without dependencies
         shell: bash
@@ -464,7 +466,7 @@ jobs:
           set -euo pipefail
           name="geophos-unavailable-$GITHUB_RUN_ID"
           trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
-          docker run -d --network host --name "$name" --cap-drop=ALL --security-opt=no-new-privileges=true -e SUPABASE_URL -e SUPABASE_SERVICE_ROLE_KEY \
+          docker run -d --network host --name "$name" --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m,mode=1777 --cap-drop=ALL --security-opt=no-new-privileges=true -e SUPABASE_URL -e SUPABASE_SERVICE_ROLE_KEY \
             -e HEALTH_PORT=18082 -e OPENAI_API_KEY= "$GEO_R10A_WORKER_IMAGE" >/dev/null
           for i in $(seq 1 60); do
             if curl -fsS --max-time 2 http://127.0.0.1:18082/health >/dev/null; then
@@ -527,7 +529,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: r10c31-release-evidence
+          name: r10c32-release-evidence
           path: |
             ${{ runner.temp }}/geophos-release-evidence/*.json
             ${{ runner.temp }}/geophos-release-evidence/*.txt
@@ -542,7 +544,7 @@ jobs:
         if: success() && steps.index.outputs.worker_candidate == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/recovery/release-baseline'
         uses: actions/upload-artifact@v4
         with:
-          name: r10c31-scanned-worker-candidate
+          name: r10c32-scanned-worker-candidate
           path: ${{ runner.temp }}/geophos-release-evidence/worker-image.tar
           if-no-files-found: error
           compression-level: 6

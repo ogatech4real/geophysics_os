@@ -48,13 +48,16 @@ export function workload(csv, rows) {
 
 // Read kernel cgroup-v2 accounting (peak includes the small measurement process).
 const cgProbe = [
-  "import json,pathlib",
+  "import json,os,pathlib",
   "p=pathlib.Path('/sys/fs/cgroup')",
   "read=lambda n:(p/n).read_text().strip()",
   "kv=lambda n:dict((k,int(v)) for k,v in (line.split() for line in read(n).splitlines()))",
   "status=dict(line.split(':',1) for line in pathlib.Path('/proc/1/status').read_text().splitlines() if ':' in line)",
-  "security=dict(cap_eff=int(status['CapEff'].strip(),16),cap_bnd=int(status['CapBnd'].strip(),16),no_new_privs=int(status['NoNewPrivs'].strip()))",
-  "print(json.dumps(dict(security=security,memory_peak_bytes=int(read('memory.peak')),memory_limit_bytes=int(read('memory.max')),oom_kill=kv('memory.events')['oom_kill'],cpu_usage_usec=kv('cpu.stat')['usage_usec'],cpu_max=read('cpu.max'))))",
+  "mounts={f[4]: (f[5].split(','), f[f.index('-')+1]) for line in pathlib.Path('/proc/1/mountinfo').read_text().splitlines() if (f:=line.split())}",
+  "tmp=os.statvfs('/tmp')",
+  "filesystem=dict(tmp_capacity_bytes=tmp.f_blocks*tmp.f_frsize,root_read_only='ro' in mounts['/'][0],tmpfs=mounts['/tmp'][1]=='tmpfs',tmp_mount_flags=sorted(set(mounts['/tmp'][0]) & {'rw','noexec','nosuid','nodev'}))",
+  "security=dict(cap_eff=int(status['CapEff'].strip(),16),cap_bnd=int(status['CapBnd'].strip(),16),no_new_privs=int(status['NoNewPrivs'].strip()),seccomp=int(status['Seccomp'].strip()))",
+  "print(json.dumps(dict(security=security,filesystem=filesystem,memory_peak_bytes=int(read('memory.peak')),memory_limit_bytes=int(read('memory.max')),oom_kill=kv('memory.events')['oom_kill'],cpu_usage_usec=kv('cpu.stat')['usage_usec'],cpu_max=read('cpu.max'))))",
 ].join("\n");
 
 export async function verifyOperationalReadiness({makeUser,request,ok,admin}) {
@@ -75,7 +78,7 @@ export async function verifyOperationalReadiness({makeUser,request,ok,admin}) {
   assert.match(imageId,/^sha256:[0-9a-f]{64}$/);
   assert.equal(JSON.parse(readFileSync(join(evidence,"worker-image-inspect.json"),"utf8"))[0].Id,imageId);
   const containers = new Set(), proxies = new Set();
-  const report = {schema:"geophysics-os/operational-readiness/v1",source_revision:revision,
+  const report = {schema:"geophysics-os/operational-readiness/v2",source_revision:revision,
     worker_image_id:imageId,ci_run_id:process.env.GITHUB_RUN_ID,ci_run_attempt:process.env.GITHUB_RUN_ATTEMPT,
     scope:"disposable_only",scientific_scope:"ert_qc_only",deployment_authorized:false,
     profile:{memory_bytes:cap,cpu_count:1},capacity:null,interruption:null,dependencies:null,rollback:null};
@@ -97,26 +100,29 @@ export async function verifyOperationalReadiness({makeUser,request,ok,admin}) {
     await docker(["run","-d","--network","host","--name",id,"--label","geophos.qa=r10c2",
       "--memory=512m","--memory-swap=512m","--cpus=1",
       "--cap-drop=ALL","--security-opt=no-new-privileges=true",
+      "--read-only","--tmpfs","/tmp:rw,noexec,nosuid,nodev,size=128m,mode=1777",
       "-e","SUPABASE_URL","-e","SUPABASE_SERVICE_ROLE_KEY","-e","WORKER_ID",
       "-e","HEALTH_PORT="+port,"-e","OPENAI_API_KEY=",imageId,...(batchLimit ? ["python","-m","worker.main","--mode","batch","--max-jobs",String(batchLimit),"--claim-window-seconds","120"] : [])],
       {...process.env,SUPABASE_URL:p?.origin ?? local,WORKER_ID:id});
     return w;
   }
   async function inspect(w) {
-    const [actual,memory,swap,cpu,oom,running] = (await docker(["inspect","--format",
-      "{{.Image}} {{.HostConfig.Memory}} {{.HostConfig.MemorySwap}} {{.HostConfig.NanoCpus}} {{.State.OOMKilled}} {{.State.Running}}",w.id])).split(" ");
+    const [actual,memory,swap,cpu,oom,running,readonly] = (await docker(["inspect","--format",
+      "{{.Image}} {{.HostConfig.Memory}} {{.HostConfig.MemorySwap}} {{.HostConfig.NanoCpus}} {{.State.OOMKilled}} {{.State.Running}} {{.HostConfig.ReadonlyRootfs}}",w.id])).split(" ");
     assert.equal(actual,imageId);
     assert.equal(Number(memory),cap);
     assert.equal(Number(swap),cap);
     assert.equal(Number(cpu),1e9);
     assert.equal(oom,"false");
+    assert.equal(readonly,"true");
     return running === "true";
   }
   async function metrics(w) {
     assert.ok(await inspect(w));
     const m = JSON.parse(await docker(["exec",w.id,"python","-c",cgProbe]));
-    assert.deepEqual(m.security,{cap_eff:0,cap_bnd:0,no_new_privs:1},
+    assert.deepEqual(m.security,{cap_eff:0,cap_bnd:0,no_new_privs:1,seccomp:2},
       "Actual worker process must have no Linux capabilities or privilege elevation");
+    assert.deepEqual(m.filesystem,{root_read_only:true,tmpfs:true,tmp_capacity_bytes:128*1024*1024,tmp_mount_flags:["nodev","noexec","nosuid","rw"]});
     assert.equal(m.memory_limit_bytes,cap);
     assert.ok(Number.isSafeInteger(m.memory_peak_bytes) && m.memory_peak_bytes>0 && m.memory_peak_bytes<cap);
     assert.equal(m.oom_kill,0);
@@ -441,7 +447,7 @@ export async function verifyOperationalReadiness({makeUser,request,ok,admin}) {
     assert.deepEqual(new Set(batchRuns.map(r=>r.worker_id)),new Set([limited.id,overlappingA.id,overlappingB.id]));
     await allTerminal();
     writeFileSync(join(evidence,"batch-readiness.json"),JSON.stringify({
-      schema:"geophysics-os/batch-readiness/v1",source_revision:revision,worker_image_id:imageId,
+      schema:"geophysics-os/batch-readiness/v2",source_revision:revision,worker_image_id:imageId,
       ci_run_id:process.env.GITHUB_RUN_ID,ci_run_attempt:process.env.GITHUB_RUN_ATTEMPT,
       scope:"disposable_only",deployment_authorized:false,
       profile:{memory_bytes:cap,cpu_count:1},idle_exit:idleExit,

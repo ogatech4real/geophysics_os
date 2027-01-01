@@ -1,6 +1,6 @@
 # Current baseline and checkpoint
 
-- Latest functional CI checkpoint: b49479ad6fc21c20304c217ef6b7d5890724a373 (recovery/release-baseline), R10C3, CI #28 run 53147701925 succeeded. Retained security disposition still blocked: 54 HIGH OS-package findings, zero CRITICAL, no reported fixes. R10C2 operational acceptance remains independently verified below.
+- Latest functional CI checkpoint: 2f8543928950b5a8f91d61b299b9475477672b11 (recovery/release-baseline), R10C3.1, CI #29 run 53190706595 succeeded (seven jobs). Retained artifact 18421844969 reproduced all 17 indexed file checksums; 54 HIGH OS-package findings (17 unique), zero CRITICAL, no reported fixes; 115 MEDIUM, 72 LOW, 23 UNKNOWN. No HIGH/CRITICAL Python findings. Batch and continuous operational acceptance retained. Security remains blocked.
 - R09C3B2 scientific checkpoint: c167ac41ddc224660b86f687714fc9db9b0c1d84 (recovery/scientific-baseline).
 - Functional CI evidence: https://github.com/ogatech4real/geophysics_os/actions/runs/53139750329 (seven jobs). 22 release preflight, 222 worker and 34 web contract tests; real Auth/Storage, queue/retry/lease recovery, Chromium upload, worker completion, verified QC summary and ZIP hashes, cross-tenant denial and failed-run export denial.
 - Prior local regression: 282 engine tests plus 30 subtests; 206 worker tests passed.
@@ -14,3 +14,5 @@
 - The scientific SimPEG environment remains separate; field inversion is not enabled and the current worker image does not install research-only SimPEG dependencies.
 
 - R10C3.1 candidate: fresh isolated Supabase target, tracked-source credential hygiene and owner-led rotation, provider-neutral worker contract, bounded Cloud Run Jobs candidate alongside original continuous worker. See [transition and staged gates](R10C31_cloud_transition.md). Hosted and security clearance remain blocked; no resources provisioned.
+
+- R10C3.2 candidate: signed Ubuntu 24.04 LTS public runtime, Python 3.12 isolated venv, actual restricted filesystem/kernel/security qualification in disposable CI, immutable CI #29 comparison including any reclassified prior blockers, and explicit unresolved vendor hold. New image findings and runtime evidence are pending CI. See [qualification runbook](R10C32_runtime_qualification.md). No hosted deployment authorized.

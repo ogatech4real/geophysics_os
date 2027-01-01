@@ -3,9 +3,16 @@
   "dockerfile": "workers/python/Dockerfile",
   "build_context": ".",
   "platform": "linux/amd64",
-  "resource_profile": {"memory_bytes": 536870912, "cpu_count": 1},
+  "resource_profile": {
+    "memory_bytes": 536870912,
+    "cpu_count": 1
+  },
   "continuous": {
-    "command": ["python", "-m", "worker.main"],
+    "command": [
+      "python",
+      "-m",
+      "worker.main"
+    ],
     "health_port": 8080,
     "readiness_path": "/ready",
     "min_instances": 1,
@@ -13,7 +20,17 @@
     "provider_candidate": "google-cloud-run-worker-pool"
   },
   "batch": {
-    "command": ["python", "-m", "worker.main", "--mode", "batch", "--max-jobs", "4", "--claim-window-seconds", "120"],
+    "command": [
+      "python",
+      "-m",
+      "worker.main",
+      "--mode",
+      "batch",
+      "--max-jobs",
+      "4",
+      "--claim-window-seconds",
+      "120"
+    ],
     "provider_candidate": "google-cloud-run-job",
     "tasks": 1,
     "parallelism": 1,
@@ -22,5 +39,26 @@
     "scheduler_interval_minutes": 5,
     "public_ingress": false
   },
-  "deployment_authorized": false
+  "deployment_authorized": false,
+  "runtime_qualification": {
+    "profile": "ubuntu24-candidate",
+    "base_tag": "ubuntu:24.04",
+    "python": "3.12",
+    "uid": 10001,
+    "gid": 10001,
+    "docker_disposable": {
+      "root_read_only": true,
+      "tmpfs_bytes": 134217728,
+      "tmp_mount_flags": [
+        "nodev",
+        "noexec",
+        "nosuid",
+        "rw"
+      ],
+      "capabilities": "none",
+      "no_new_privileges": true,
+      "seccomp_filter": true
+    },
+    "hosted_equivalence_qualified": false
+  }
 }

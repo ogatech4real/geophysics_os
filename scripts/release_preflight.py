@@ -48,7 +48,12 @@ SOURCE_FILES = (
     "scripts/tests/test_release_security.py",
     "scripts/tests/test_release_preflight.py",
     "docs/recovery/R10C2_security_baseline.json",
+    "docs/recovery/R10C31_security_baseline.json",
+    "workers/python/runtime_qualification.py",
     "apps/web/nextjs-app/tests/r09a-auth-storage.mjs",
+    "apps/web/nextjs-app/tests/r09b-ert-workflow.mjs",
+    "apps/web/nextjs-app/tests/r10b-browser-workbench.mjs",
+    "workers/python/tests/test_image_security_report.py",
     "apps/web/nextjs-app/tests/r10c2-worker-proxy.mjs",
     "apps/web/nextjs-app/tests/r10c2-operational.mjs",
     "apps/web/nextjs-app/tests/r10c2-operational.test.mjs",
@@ -60,6 +65,7 @@ EVIDENCE_FILES = (
     "base-image-digest.txt",
     "worker-image-inspect.json",
     "worker-runtime-identity.json",
+    "runtime-qualification.json",
     "worker-os.txt",
     "runtime-dependencies.txt",
     "image-vulnerabilities.json",
@@ -153,6 +159,13 @@ def validate_worker_configuration(config: dict) -> dict:
         "dockerfile": "workers/python/Dockerfile", "build_context": ".",
         "platform": "linux/amd64",
         "resource_profile": {"memory_bytes": 512 * 1024 * 1024, "cpu_count": 1},
+        "runtime_qualification": {"profile": "ubuntu24-candidate", "base_tag": "ubuntu:24.04",
+                                  "python": "3.12", "uid": 10001, "gid": 10001,
+                                  "docker_disposable": {"root_read_only": True, "tmpfs_bytes": 134217728,
+                                                        "tmp_mount_flags": ["nodev", "noexec", "nosuid", "rw"],
+                                                        "capabilities": "none", "no_new_privileges": True,
+                                                        "seccomp_filter": True},
+                                  "hosted_equivalence_qualified": False},
         "continuous": {"command": ["python", "-m", "worker.main"], "health_port": 8080,
                        "readiness_path": "/ready", "min_instances": 1, "public_ingress": False,
                        "provider_candidate": "google-cloud-run-worker-pool"},
@@ -290,7 +303,7 @@ def load_json(path: Path):
 def validate_operational(report: dict, revision: str, image_id: str, env: dict, profile: dict,
                          require_hardening: bool = True) -> dict:
     """Reject incomplete, contradictory or foreign disposable operational evidence."""
-    require(report["schema"] == "geophysics-os/operational-readiness/v1"
+    require(report["schema"] == "geophysics-os/operational-readiness/v2"
             and report["source_revision"] == revision and report["worker_image_id"] == image_id
             and report["ci_run_id"] == env["GITHUB_RUN_ID"]
             and report["ci_run_attempt"] == env["GITHUB_RUN_ATTEMPT"]
@@ -319,8 +332,11 @@ def validate_operational(report: dict, revision: str, image_id: str, env: dict, 
 
     def resources(w):
         if require_hardening:
-            require(w.get("security") == {"cap_eff": 0, "cap_bnd": 0, "no_new_privs": 1},
+            require(w.get("security") == {"cap_eff": 0, "cap_bnd": 0, "no_new_privs": 1, "seccomp": 2},
                     "Worker process hardening missing or incorrect")
+            require(w.get("filesystem") == {"root_read_only": True, "tmpfs": True, "tmp_capacity_bytes": 128 * 1024 * 1024,
+                                            "tmp_mount_flags": ["nodev", "noexec", "nosuid", "rw"]},
+                    "Worker filesystem hardening missing or incorrect")
         require(worker_id(w["worker_id"]) and w["memory_limit_bytes"] == cap
                 and number(w["memory_peak_bytes"], 1, cap - 1) and w["oom_kill"] == 0
                 and number(w["cpu_usage_usec"], 1) and number(w["elapsed_ms"], 1),
@@ -413,12 +429,13 @@ def validate_operational(report: dict, revision: str, image_id: str, env: dict, 
             "capacity_peak_memory_bytes": max(w["memory_peak_bytes"] for w in capacity["workers"]),
             "resource_profile": profile, "lease_deadline_accelerated": True,
             "worker_no_capabilities_no_new_privileges": require_hardening,
+            "worker_read_only_root_restricted_tmpfs": require_hardening,
             "version_rollback_tested": False, "database_restore_tested": False}
 
 
 
 def validate_batch(report: dict, revision: str, image_id: str, env: dict, profile: dict) -> dict:
-    require(report["schema"] == "geophysics-os/batch-readiness/v1"
+    require(report["schema"] == "geophysics-os/batch-readiness/v2"
             and report["source_revision"] == revision and report["worker_image_id"] == image_id
             and report["ci_run_id"] == env["GITHUB_RUN_ID"] and report["ci_run_attempt"] == env["GITHUB_RUN_ATTEMPT"]
             and report["scope"] == "disposable_only" and report["deployment_authorized"] is False
@@ -448,7 +465,9 @@ def validate_batch(report: dict, revision: str, image_id: str, env: dict, profil
     resources = report["overlap_resources"]
     cpu = resources["cpu_max"].split()
     require(resources["worker_id"] in {r["worker_id"] for r in runs}
-            and resources["security"] == {"cap_eff": 0, "cap_bnd": 0, "no_new_privs": 1}
+            and resources["security"] == {"cap_eff": 0, "cap_bnd": 0, "no_new_privs": 1, "seccomp": 2}
+            and resources["filesystem"] == {"root_read_only": True, "tmpfs": True, "tmp_capacity_bytes": 128 * 1024 * 1024,
+                                             "tmp_mount_flags": ["nodev", "noexec", "nosuid", "rw"]}
             and resources["memory_limit_bytes"] == profile["memory_bytes"]
             and 0 < resources["memory_peak_bytes"] < profile["memory_bytes"]
             and resources["oom_kill"] == 0 and resources["cpu_usage_usec"] > 0
@@ -536,15 +555,17 @@ def finalize(root: Path, evidence: Path, env: dict) -> dict:
     batch = validate_batch(load_json(evidence / "batch-readiness.json"), revision, image_id, env,
                            before["worker_configuration"]["resource_profile"])
     return {
-        "schema": "geophysics-os/release-evidence/v2", "source_revision": revision,
+        "schema": "geophysics-os/release-evidence/v3", "source_revision": revision,
         "ci": {"run_id": env["GITHUB_RUN_ID"], "run_attempt": env["GITHUB_RUN_ATTEMPT"],
                "scope": "disposable_release_job_evidence"},
         "worker": {"local_image_id": image_id, "base_digest": base, "registry_digest": None},
         "web": {"build_id": build_id, "artifact_deployed": False},
         "database": {"migration_versions": versions, "disposable_only": True},
-        "image_security": {"severity_counts": counts, "public_release_blocked": blocked},
+        "image_security": {"severity_counts": counts, "raw_high_critical_blocked": blocked,
+                           "public_release_blocked": not disposition["security_candidate_clear"]},
         "operational_readiness": operational, "batch_readiness": batch,
         "security_disposition": {"status": disposition["status"],
+                                 "runtime_profile": disposition["runtime_profile"],
                                  "security_candidate_clear": disposition["security_candidate_clear"],
                                  "worker_archive_sha256": disposition["worker_archive_sha256"],
                                  "risk_exceptions_applied": 0},
@@ -559,7 +580,7 @@ def staging_check(root: Path, evidence: Path, archive: Path) -> dict:
     """Offline integrity/eligibility check only; never authorize hosted actions."""
     repository = preflight(root, {}, "repository")
     index = load_json(evidence / "release-evidence.json")
-    require(index["schema"] == "geophysics-os/release-evidence/v2"
+    require(index["schema"] == "geophysics-os/release-evidence/v3"
             and index["source_revision"] == repository["source_revision"]
             and index["scientific_scope"] == "ert_qc_only"
             and index["field_inversion_qualified"] is False
@@ -588,6 +609,7 @@ def staging_check(root: Path, evidence: Path, archive: Path) -> dict:
     require(disposition == load_json(evidence / "security-disposition.json")
             and index["security_disposition"] == {
                 "status": disposition["status"],
+                "runtime_profile": disposition["runtime_profile"],
                 "security_candidate_clear": disposition["security_candidate_clear"],
                 "worker_archive_sha256": disposition["worker_archive_sha256"],
                 "risk_exceptions_applied": 0},
@@ -617,7 +639,8 @@ def staging_check(root: Path, evidence: Path, archive: Path) -> dict:
             and (evidence / "migration-versions.txt").read_text().splitlines() == versions
             and index["web"]["build_id"] == build_id and re.fullmatch(r"[A-Za-z0-9_-]{1,128}", build_id)
             and index["web"]["artifact_deployed"] is False
-            and index["image_security"]["severity_counts"] == disposition["image_severity_counts"],
+            and index["image_security"]["severity_counts"] == disposition["image_severity_counts"]
+            and index["image_security"]["raw_high_critical_blocked"] is False,
             "Retained evidence overclaims deployment or has mismatched runtime, migrations or image identity")
     run_env = {"GITHUB_RUN_ID": index["ci"]["run_id"], "GITHUB_RUN_ATTEMPT": index["ci"]["run_attempt"]}
     operational = validate_operational(load_json(evidence / "operational-readiness.json"),
@@ -628,7 +651,7 @@ def staging_check(root: Path, evidence: Path, archive: Path) -> dict:
                            run_env, repository["worker_configuration"]["resource_profile"])
     require(index["batch_readiness"] == batch, "Retained batch evidence is inconsistent")
     require(sha256(archive) == disposition["worker_archive_sha256"], "Worker archive does not match tested bytes")
-    return {"schema": "geophysics-os/staging-input-review/v2", "source_revision": repository["source_revision"],
+    return {"schema": "geophysics-os/staging-input-review/v3", "source_revision": repository["source_revision"],
             "ci": index["ci"], "worker_image_id": disposition["worker_image_id"],
             "worker_archive_sha256": disposition["worker_archive_sha256"], "technical_security_gate_clear": True,
             "disposable_operational_evidence_valid": True, "disposable_batch_evidence_valid": True, "complete_workflow_status_verified": False,

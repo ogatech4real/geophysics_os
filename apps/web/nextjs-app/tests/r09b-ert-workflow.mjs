@@ -46,6 +46,9 @@ export async function verifyErtWorkflow({ a, b, aProject, bProject, request, ok,
     const env = {...process.env, SUPABASE_URL:"http://127.0.0.1:54321"};
     try {
       const launch = spawnSync("docker", ["run","-d","--network","host","--name",name,
+        "--memory=512m","--memory-swap=512m","--cpus=1",
+        "--cap-drop=ALL","--security-opt=no-new-privileges=true",
+        "--read-only","--tmpfs","/tmp:rw,noexec,nosuid,nodev,size=128m,mode=1777",
         "-e","SUPABASE_URL","-e","SUPABASE_SERVICE_ROLE_KEY","-e","WORKER_ID",
         "-e","HEALTH_PORT=18081","-e","OPENAI_API_KEY=",image],
         {env, encoding:"utf8", timeout:30000});

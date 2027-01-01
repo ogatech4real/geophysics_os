@@ -181,7 +181,8 @@ def operational_fixture(revision, image):
         return {"worker_id": wid(n), "memory_limit_bytes": 512 * 1024 * 1024,
                 "memory_peak_bytes": 120 * 1024 * 1024, "oom_kill": 0,
                 "cpu_usage_usec": 1000000, "cpu_max": "100000 100000", "elapsed_ms": 45000,
-                "security": {"cap_eff": 0, "cap_bnd": 0, "no_new_privs": 1}}
+                "security": {"cap_eff": 0, "cap_bnd": 0, "no_new_privs": 1, "seccomp": 2},
+                "filesystem": {"root_read_only": True, "tmpfs": True, "tmp_capacity_bytes": 128 * 1024 * 1024, "tmp_mount_flags": ["nodev", "noexec", "nosuid", "rw"]}}
 
     def run(n, tenant, worker, rows=5, attempt=1, fmt="csv"):
         return {"run_id": uid(n), "job_id": uid(n+100), "tenant": uid(tenant),
@@ -195,7 +196,7 @@ def operational_fixture(revision, image):
     transition = {"health": 200, "not_ready": 503, "recovered_ready": 200,
                   "observed_failure_ms": 15000, "recovery_ms": 5000, "rejected_requests": 5}
     return {
-        "schema": "geophysics-os/operational-readiness/v1", "source_revision": revision,
+        "schema": "geophysics-os/operational-readiness/v2", "source_revision": revision,
         "worker_image_id": image, "ci_run_id": "123", "ci_run_attempt": "1",
         "scope": "disposable_only", "scientific_scope": "ert_qc_only",
         "deployment_authorized": False, "status": "passed",
@@ -259,16 +260,25 @@ class EvidenceTests(unittest.TestCase):
             "worker-image-inspect.json": [{
                 "Id": self.image, "Os": "linux", "Architecture": "amd64",
                 "Config": {"User": "10001:10001", "Cmd": ["python", "-m", "worker.main"],
-                           "Labels": {"org.opencontainers.image.revision": self.revision}},
+                           "Labels": {"org.opencontainers.image.revision": self.revision,
+                                      "org.geophos.runtime.profile": "ubuntu24-candidate",
+                                      "org.opencontainers.image.base.name": "ubuntu@sha256:" + "b" * 64}},
             }],
             "worker-runtime-identity.json": {"release_revision": self.revision,
                                               "worker_version": self.revision,
                                               "engine_version": self.revision, "uid": 10001},
+            "runtime-qualification.json": {
+                "schema": "geophysics-os/runtime-qualification/v1", "source_revision": self.revision,
+                "os_id": "ubuntu", "os_version": "24.04", "architecture": "x86_64",
+                "python": [3, 12, 3], "venv": "/opt/geophos-venv", "uid": 10001, "gid": 10001,
+                "root_read_only": True, "tmpfs": True, "tmp_mount_flags": ["nodev", "noexec", "nosuid", "rw"],
+                "tmp_writable": True, "tmp_capacity_bytes": 128 * 1024 * 1024, "cap_eff": 0, "cap_bnd": 0, "no_new_privs": 1, "seccomp": 2,
+            },
             "image-vulnerabilities.json": {
                 "CreatedAt": datetime.now(timezone.utc).isoformat(),
-                "Metadata": {"ImageID": self.image, "OS": {"Family": "debian", "Name": "13.8"}},
+                "Metadata": {"ImageID": self.image, "OS": {"Family": "ubuntu", "Name": "24.04"}},
                 "Results": [
-                    {"Class": "os-pkgs", "Type": "debian", "Packages": [
+                    {"Class": "os-pkgs", "Type": "ubuntu", "Packages": [
                         {"Name": "libsqlite3-0", "Version": "1.0", "Release": "2", "Epoch": 1, "SrcName": "sqlite3"}],
                      "Vulnerabilities": [{"Severity": "HIGH", "PkgName": "libsqlite3-0",
                                           "VulnerabilityID": "CVE-2026-119373", "InstalledVersion": "1:1.0-2"}]},
@@ -286,7 +296,7 @@ class EvidenceTests(unittest.TestCase):
         runs[1]["worker_id"] = source["interruption"]["run"]["worker_id"]
         runs[2]["worker_id"] = source["capacity"]["workers"][1]["worker_id"]
         self.values["batch-readiness.json"] = {
-            "schema": "geophysics-os/batch-readiness/v1", "source_revision": self.revision,
+            "schema": "geophysics-os/batch-readiness/v2", "source_revision": self.revision,
             "worker_image_id": self.image, "ci_run_id": "123", "ci_run_attempt": "1",
             "scope": "disposable_only", "deployment_authorized": False,
             "profile": source["profile"], "idle_exit": 0, "dependency_failure_exit": 1,
@@ -295,12 +305,12 @@ class EvidenceTests(unittest.TestCase):
             "overlap_resources": source["capacity"]["workers"][0], "runs": runs, "queue_empty": True,
         }
         self.values["image-scan-summary.json"] = summarize(self.values["image-vulnerabilities.json"],
-                                                            self.values["worker-image-inspect.json"][0])
+                                                            self.values["worker-image-inspect.json"][0], expected_family="ubuntu", expected_version="24.04")
         for name, value in self.values.items():
             self.put_json(name, value)
         for name, contents in {
-            "base-image-digest.txt": "python@sha256:" + "b" * 64,
-            "worker-os.txt": "Debian 13",
+            "base-image-digest.txt": "ubuntu@sha256:" + "b" * 64,
+            "worker-os.txt": "Ubuntu 24.04 LTS",
             "runtime-dependencies.txt": pins.strip() + "\npip==25.0.1",
             "base-os-packages.tsv": "libsqlite3-0\t1:1.0-1",
             "worker-os-packages.tsv": "libsqlite3-0\t1:1.0-2",
@@ -384,7 +394,7 @@ class EvidenceTests(unittest.TestCase):
         raw = copy.deepcopy(self.values["image-vulnerabilities.json"])
         raw["Results"][0]["Vulnerabilities"] = []
         self.put_json("image-vulnerabilities.json", raw)
-        self.put_json("image-scan-summary.json", summarize(raw, self.values["worker-image-inspect.json"][0]))
+        self.put_json("image-scan-summary.json", summarize(raw, self.values["worker-image-inspect.json"][0], expected_family="ubuntu", expected_version="24.04"))
         self.put_json("security-disposition.json", build_disposition(self.root, self.evidence))
 
     def test_clean_scan_still_does_not_authorize_deployment(self):
@@ -406,12 +416,52 @@ class EvidenceTests(unittest.TestCase):
         raw["Results"][0]["Vulnerabilities"][0].update(
             VulnerabilityID="CVE-2026-999999", FixedVersion="1:1.1-1")
         self.put_json("image-vulnerabilities.json", raw)
-        self.put_json("image-scan-summary.json", summarize(raw, self.values["worker-image-inspect.json"][0]))
+        self.put_json("image-scan-summary.json", summarize(raw, self.values["worker-image-inspect.json"][0], expected_family="ubuntu", expected_version="24.04"))
         disposition = build_disposition(self.root, self.evidence)
         self.assertEqual(disposition["persistent_blocking_findings"], 0)
         self.assertEqual(disposition["new_blocking_findings"], 1)
         self.assertEqual(disposition["blocking_findings"][0]["disposition"], "upgrade_and_rescan_required")
         self.assertFalse(disposition["security_candidate_clear"])
+
+    def test_prior_high_reclassified_medium_still_blocks(self):
+        raw = copy.deepcopy(self.values["image-vulnerabilities.json"])
+        raw["Results"][0]["Vulnerabilities"][0]["Severity"] = "MEDIUM"
+        self.put_json("image-vulnerabilities.json", raw)
+        self.put_json("image-scan-summary.json", summarize(raw, self.values["worker-image-inspect.json"][0],
+                                                           expected_family="ubuntu", expected_version="24.04"))
+        disposition = build_disposition(self.root, self.evidence)
+        self.assertFalse(disposition["security_candidate_clear"])
+        self.assertEqual(disposition["blocking_findings"][0]["blocking_reason"], "historical_high_advisory")
+        self.put_json("security-disposition.json", disposition)
+        result = self.check()
+        self.assertFalse(result["image_security"]["raw_high_critical_blocked"])
+        self.assertTrue(result["image_security"]["public_release_blocked"])
+
+    def test_known_vendor_hold_blocks_without_scanner_finding(self):
+        self.clean_scan()
+        raw = json.loads((self.evidence / "image-vulnerabilities.json").read_text())
+        raw["Results"][0]["Packages"].append({"Name": "libmount1", "Version": "2.39", "SrcName": "util-linux"})
+        self.write(self.evidence / "worker-os-packages.tsv", "libsqlite3-0\t1:1.0-2\nlibmount1\t2.39\n")
+        self.put_json("image-vulnerabilities.json", raw)
+        self.put_json("image-scan-summary.json", summarize(raw, self.values["worker-image-inspect.json"][0],
+                                                           expected_family="ubuntu", expected_version="24.04"))
+        disposition = build_disposition(self.root, self.evidence)
+        self.assertFalse(disposition["security_candidate_clear"])
+        self.assertEqual(disposition["vendor_holds"][0]["id"], "CVE-2026-78410")
+
+    def test_wrong_runtime_or_sandbox_evidence_rejected(self):
+        for key, value in (("root_read_only", False), ("tmpfs", False), ("tmp_mount_flags", ["rw"]),
+                           ("uid", 0), ("seccomp", 0), ("python", [3, 14, 0]), ("os_version", "22.04")):
+            self.put_json("runtime-qualification.json", {**self.values["runtime-qualification.json"], key: value})
+            with self.subTest(key=key), self.assertRaises(ContractError):
+                self.check()
+
+    def test_operational_filesystem_evidence_mandatory(self):
+        report = copy.deepcopy(self.values["operational-readiness.json"])
+        report["capacity"]["workers"][0]["filesystem"]["root_read_only"] = False
+        self.put_json("operational-readiness.json", report)
+        with self.assertRaisesRegex(ContractError, "filesystem hardening"):
+            self.check()
 
     def test_web_audit_finding_blocks_even_if_image_clean(self):
         self.clean_scan()
