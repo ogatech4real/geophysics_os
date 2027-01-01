@@ -414,8 +414,8 @@ jobs:
           set -euo pipefail
           evidence="$RELEASE_EVIDENCE"
           trap 'rm -f "$evidence/worker-image.tar"' EXIT
-          docker run --rm -v "$evidence:/scan" \
-            ghcr.io/aquasecurity/trivy:0.69.3@sha256:532de2ce287f594fbfbd91853c6d0910517cc87b01501b73b358b3d31b4eb87c \
+          docker run --rm --platform linux/amd64 -v "$evidence:/scan" \
+            ghcr.io/aquasecurity/trivy:0.69.3@sha256:7228e304ae0f610a1fad937baa463598cadac0c2ac4027cc68f3a8b997115689 \
             image --input /scan/worker-image.tar --scanners vuln --format json --output /scan/image-vulnerabilities.json --exit-code 0 --timeout 10m
           python - <<'PYTHON'
           import json, os, pathlib
