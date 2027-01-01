@@ -1,27 +1,18 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabaseBrowser } from "@/lib/supabase/browser";
+import { validateStoragePath } from "@/lib/storage/validate-path";
 import { NeonCard } from "@/components/NeonCard";
-import { ERT_OBSERVATION_PACKAGE_FORMAT } from "@/lib/ert-observation-package";
-
-type Method = "ert" | "seismic" | "magnetics" | "gpr" | "gravity";
-
-function workflowFor(method: Method) {
-  // map method → workflow plugin (placeholder naming)
-  if (method === "ert") return "ert_qc";
-  if (method === "seismic") return "seismic_qc";
-  if (method === "magnetics") return "mag_qc";
-  if (method === "gpr") return "gpr_qc";
-  return "grav_qc"; // FIX: Changed from "gravity_qc" to match worker registry
-}
+import { ERT_OBSERVATION_PACKAGE_FORMAT, ERT_QC_WORKFLOW, ERT_INPUT_FORMATS,
+  isSupportedErtInput, isSupportedInputSize } from "@/lib/workflows/registry";
 
 export function ProjectHubClient({ projectId }: { projectId: string }) {
   const router = useRouter();
   const supabase = supabaseBrowser();
 
-  const [method, setMethod] = useState<Method>("ert");
+  const method = "ert";
   const [format, setFormat] = useState<string>("auto-detect");
   const [file, setFile] = useState<File | null>(null);
 
@@ -29,7 +20,7 @@ export function ProjectHubClient({ projectId }: { projectId: string }) {
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
-  const workflow_name = useMemo(() => workflowFor(method), [method]);
+  const workflow_name = ERT_QC_WORKFLOW;
 
   async function run() {
     setErr(null);
@@ -40,12 +31,12 @@ export function ProjectHubClient({ projectId }: { projectId: string }) {
       return;
     }
 
-    if (format === ERT_OBSERVATION_PACKAGE_FORMAT && !file.name.toLowerCase().endsWith(".json")) {
-      setErr("Select an ERT observation package JSON file.");
+    if (!isSupportedErtInput(method, format, file.name) || !isSupportedInputSize(file.size)) {
+      setErr("Choose a supported CSV or native observation JSON file, 1 byte to 20 MiB.");
       return;
     }
     const contentType = format === ERT_OBSERVATION_PACKAGE_FORMAT
-      ? "application/json" : file.type || "application/octet-stream";
+      ? "application/json" : "text/csv";
 
     setBusy(true);
     try {
@@ -57,6 +48,8 @@ export function ProjectHubClient({ projectId }: { projectId: string }) {
       const bucket = "datasets-raw";
       const datasetPath = `${uid}/${projectId}/${Date.now()}-${file.name}`;
 
+      const validatedPath = validateStoragePath(datasetPath, uid);
+      if (!validatedPath.valid) throw new Error(validatedPath.error ?? "Invalid upload filename");
       const up = await supabase.storage.from(bucket).upload(datasetPath, file, {
         upsert: false,
         contentType,
@@ -87,7 +80,7 @@ export function ProjectHubClient({ projectId }: { projectId: string }) {
       const ds = await dsRes.json().catch(() => ({}));
       if (!dsRes.ok) throw new Error(ds?.error ?? "Failed to register dataset");
 
-      // 3) Create run (internal job queue), user sees "Run Analysis"
+      // 3) Create run (internal job queue), user sees "Run ERT QC"
       const runRes = await fetch("/api/runs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -125,39 +118,19 @@ export function ProjectHubClient({ projectId }: { projectId: string }) {
         <div className="grid gap-3 text-sm text-white/70">
           <div>
             <label className="text-xs text-white/60">Method</label>
-            <select
-              className="mt-1 w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-white/90 focus:border-white/20 focus:outline-none [&>option]:bg-gray-900 [&>option]:text-white"
-              value={method}
-              onChange={(e) => setMethod(e.target.value as Method)}
-              style={{ colorScheme: 'dark' }}
-            >
-              <option value="ert" className="bg-gray-900 text-white">ERT / IP</option>
-              <option value="seismic" disabled className="bg-gray-900 text-white">Seismic — pending integration</option>
-              <option value="magnetics" disabled className="bg-gray-900 text-white">Magnetics — pending integration</option>
-              <option value="gpr" disabled className="bg-gray-900 text-white">GPR — pending integration</option>
-              <option value="gravity" disabled className="bg-gray-900 text-white">Gravity — pending integration</option>
-            </select>
+            <p className="mt-1 text-white/90">DC ERT — quality control</p>
+            <p className="mt-1 text-xs">Other methods and inversion are research-only and cannot be queued.</p>
           </div>
 
           <div>
             <label className="text-xs text-white/60">Format</label>
-            <input
-              className="mt-1 w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-white/90 placeholder:text-white/40 focus:border-white/20 focus:outline-none"
+            <select
+              className="mt-1 w-full rounded-xl border border-white/10 bg-gray-900 px-3 py-2"
               value={format}
-              onChange={(e) => setFormat(e.target.value)}
-              list="dataset-format-options"
-              placeholder="auto-detect / syscal / observation package"
-            />
-            <datalist id="dataset-format-options">
-              <option value="auto-detect" />
-              <option value="csv" />
-              <option value="syscal" />
-              <option value={ERT_OBSERVATION_PACKAGE_FORMAT} />
-            </datalist>
-            <button type="button" className="mt-2 text-xs text-cyan-300 underline"
-              onClick={() => setFormat(ERT_OBSERVATION_PACKAGE_FORMAT)}>
-              Use explicit ERT observation package (JSON)
-            </button>
+              onChange={(e) => { setFormat(e.target.value); setFile(null); }}
+            >
+              {ERT_INPUT_FORMATS.map(value => <option key={value} value={value}>{value}</option>)}
+            </select>
             {format === ERT_OBSERVATION_PACKAGE_FORMAT && (
               <p className="mt-2 text-xs leading-relaxed">
                 Requires explicit coordinates, ABMN, units, uncertainty and acquisition references.
@@ -172,7 +145,9 @@ export function ProjectHubClient({ projectId }: { projectId: string }) {
           <div>
             <label className="text-xs text-white/60">Dataset file</label>
             <input
+              key={format}
               type="file"
+              accept={format === ERT_OBSERVATION_PACKAGE_FORMAT ? ".json" : ".csv"}
               className="mt-1 w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm"
               onChange={(e) => setFile(e.target.files?.[0] ?? null)}
             />
@@ -190,14 +165,14 @@ export function ProjectHubClient({ projectId }: { projectId: string }) {
           disabled={busy || !file}
           className="mt-4 w-full rounded-xl border border-white/10 bg-white/10 px-4 py-2 text-sm hover:bg-white/15 disabled:opacity-50"
         >
-          {busy ? "Running…" : "Run Analysis"}
+          {busy ? "Running…" : "Run ERT QC"}
         </button>
 
         {msg ? <div className="mt-3 text-xs text-emerald-300/80">{msg}</div> : null}
         {err ? <div className="mt-3 text-xs text-red-300/80">{err}</div> : null}
 
         <div className="mt-4 text-xs text-white/60">
-          Results will be stored as artifacts and visible in the run results view.
+          QC summaries and plots are published for successful runs. Field inversion is not enabled.
         </div>
       </NeonCard>
     </div>

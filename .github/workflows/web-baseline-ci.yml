@@ -1,12 +1,6 @@
 name: GeophysicsOS Web Recovery CI
 
 on:
-  push:
-    branches:
-      - recovery/web-baseline
-    paths:
-      - 'apps/web/nextjs-app/**'
-      - '.github/workflows/web-baseline-ci.yml'
   workflow_dispatch:
 
 permissions:

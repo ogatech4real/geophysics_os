@@ -109,9 +109,14 @@ def handle_ert_qc(
     # Only the immutable registration format selects this path. Neither a job
     # payload nor mutable dataset metadata may request scientific admission.
     if dataset_row["format"] == PACKAGE_SCHEMA_VERSION:
+        if dataset_row["method"] != "ert" or not filename.lower().endswith(".json"):
+            return failed("Native observation package requires DC ERT and JSON")
         return admit_ert_observation_package(run_row, context, dataset_row, expected_uri)
     if dataset_row["format"].startswith("ert-observation"):
         return failed("Unsupported native ERT observation package format")
+
+    if dataset_row["format"] not in ("csv", "auto-detect", "syscal") or not filename.lower().endswith(".csv"):
+        return failed("Input format not enabled for ERT QC release")
 
     ingestion_input = IngestionInput(
         dataset_id=dataset_id, raw_uri=expected_uri,

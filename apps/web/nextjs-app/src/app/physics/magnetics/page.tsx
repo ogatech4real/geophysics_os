@@ -18,11 +18,12 @@ export default function MagneticsPage() {
         <h1 className="text-3xl font-bold text-white/95 mb-2">Magnetics</h1>
         <p className="text-lg text-white/75 mb-8">Magnetic Field Methods</p>
 
+        <p className="mb-5 text-sm text-amber-200">Educational and research reference. This method is not enabled for processing in the current ERT QC release.</p>
         <div className="space-y-6">
           <ScientificCard variant="accent" title="Implementation Status">
             <div className="space-y-3 text-sm text-white/70">
               <div>
-                <strong className="text-white/90">Dimensionality:</strong> 3D (Production-ready)
+                <strong className="text-white/90">Dimensionality:</strong> 3D (Research only — workflow not enabled)
               </div>
               <div>
                 <strong className="text-white/90">Forward:</strong> 3D voxel forward model with rectangular prism approximation.

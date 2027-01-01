@@ -50,7 +50,7 @@ export default function HomePage() {
                 href="/login"
                 className="group relative rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-6 py-3 text-sm font-medium text-cyan-300/90 hover:bg-cyan-500/15 hover:border-cyan-500/40 transition-all duration-200"
               >
-                <span className="relative z-10">Start Investigation</span>
+                <span className="relative z-10">Start ERT QC</span>
                 <motion.div
                   className="absolute inset-0 rounded-xl bg-cyan-500/20"
                   initial={{ opacity: 0 }}
@@ -85,8 +85,7 @@ export default function HomePage() {
             <p className="text-lg text-white/70 mb-6 max-w-3xl leading-relaxed">
               Geophysics OS treats geophysical interpretation as a <strong>model-based inference problem</strong>. 
               Rather than embedding ad-hoc processing scripts, the platform enforces explicit modeling assumptions 
-              at every stage: from raw data ingestion through quality control, forward modeling, inversion, and 
-              uncertainty quantification.
+              for the enabled ERT quality-control workflow. Forward modelling, inversion and uncertainty research are separately qualified; they are not available as field-processing workflows.
             </p>
             <p className="text-base text-white/65 max-w-3xl leading-relaxed">
               Every computational action produces immutable artifacts with complete provenance: workflow version, 
@@ -105,13 +104,13 @@ export default function HomePage() {
           >
             <h2 className="text-3xl font-bold text-white/90 mb-2">Workflow Structure</h2>
             <p className="text-base text-white/60 mb-8">
-              From raw data to publication-ready results
+              Research workflow concept — current release enables ERT quality control only
             </p>
             <WorkflowVisualization />
           </motion.div>
         </section>
 
-        {/* Supported Methods */}
+        {/* Method coverage */}
         <section className="mb-20">
           <motion.div
             initial={{ opacity: 0, y: 20 }}
@@ -120,13 +119,13 @@ export default function HomePage() {
           >
             <h2 className="text-3xl font-bold text-white/90 mb-2">Supported Geophysical Methods</h2>
             <p className="text-base text-white/60 mb-8">
-              Reference-grade implementations for ERT/IP; baseline implementations for other methods
+              ERT QC is available; the other method descriptions are educational research references, not enabled workflows
             </p>
             <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
               <MethodCard
                 method="ERT/IP"
                 fullName="Electrical Resistivity Tomography & Induced Polarization"
-                description="2D DC resistivity forward modeling with FDM. Gauss-Newton inversion with Tikhonov regularization. Reference-grade implementation."
+                description="ERT quality control and explicit observation admission. Bounded 2.5D inversion is a synthetic research candidate; field inversion is disabled."
                 status="reference"
                 href="/physics/ert_ip"
                 icon="⚡"

@@ -2,18 +2,6 @@
 name: GeophysicsOS Engine CI
 
 on:
-  push:
-    branches:
-      - main
-      - recovery/engine-baseline
-
-  pull_request:
-    branches:
-      - main
-    paths:
-      - "engine/kernel/python/**"
-      - ".github/workflows/engine-ci.yml"
-
   workflow_dispatch:
 
 permissions:

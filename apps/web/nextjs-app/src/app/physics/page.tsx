@@ -15,9 +15,9 @@ const methods = [
     fullName: "Electrical Resistivity Tomography & Induced Polarization",
     icon: "⚡",
     status: "reference",
-    dimensionality: "2D/3D",
-    description: "2D/3D DC resistivity forward modeling with FDM. Gauss-Newton inversion with Tikhonov regularization. Reference-grade implementation.",
-    integrity: "True 2D and 3D forward solvers + inversion implemented. Production-ready.",
+    dimensionality: "2.5D candidate / QC",
+    description: "QC and observation admission are the enabled workflows. A bounded 2.5D DC solver is qualified for synthetic research only.",
+    integrity: "Field inversion and 3D workflows are not enabled.",
   },
   {
     id: "seismic",
@@ -46,8 +46,8 @@ const methods = [
     icon: "🧲",
     status: "reference",
     dimensionality: "3D",
-    description: "3D voxel forward model with rectangular prism approximation. Regularized linear least squares inversion. Production-ready.",
-    integrity: "True 3D forward + inversion implemented. Production-ready.",
+    description: "3D voxel forward model with rectangular prism approximation. Regularized linear least squares inversion. Research only; workflow unavailable.",
+    integrity: "True 3D forward + inversion implemented. Research only; workflow unavailable.",
   },
   {
     id: "gravity",
@@ -56,8 +56,8 @@ const methods = [
     icon: "⬇️",
     status: "reference",
     dimensionality: "3D",
-    description: "3D voxel forward model with rectangular prism approximation. Regularized linear least squares inversion. Production-ready.",
-    integrity: "True 3D forward + inversion implemented. Production-ready.",
+    description: "3D voxel forward model with rectangular prism approximation. Regularized linear least squares inversion. Research only; workflow unavailable.",
+    integrity: "True 3D forward + inversion implemented. Research only; workflow unavailable.",
   },
   {
     id: "em",
@@ -246,7 +246,7 @@ export default function PhysicsPage() {
                             <strong className="text-white/90">Physical Principle:</strong>
                             <p className="mt-1 leading-relaxed">
                               {method.id === "ert_ip" && (
-                                <>ERT injects current I into the ground and measures resulting voltage differences ΔV. Under quasi-static conditions, the electric potential φ satisfies ∇·(σ∇φ) = -I(δ(r-r_s+) - δ(r-r_s-)), where σ is electrical conductivity (ρ=1/σ). The measured data are apparent resistivities/voltages derived from φ at electrode locations. Inversion estimates σ(x) (or ρ(x)) that best reproduces observed voltages, typically with smoothness/TV regularization. Assumptions: quasi-static, isotropic σ unless declared anisotropic, electrode positions known, and 3D results require true 3D discretization (implemented).</>
+                                <>ERT injects current I into the ground and measures resulting voltage differences ΔV. Under quasi-static conditions, the electric potential φ satisfies ∇·(σ∇φ) = -I(δ(r-r_s+) - δ(r-r_s-)), where σ is electrical conductivity (ρ=1/σ). The measured data are apparent resistivities/voltages derived from φ at electrode locations. Inversion estimates σ(x) (or ρ(x)) that best reproduces observed voltages, typically with smoothness/TV regularization. Assumptions: quasi-static, isotropic σ unless declared anisotropic, electrode positions known, and 3D results require independently validated true 3D discretization.</>
                               )}
                               {method.id === "seismic" && (
                                 <>Seismic refraction uses first-arrival travel times t(s,r) between a source s and receiver r to infer subsurface velocity v(x,z). Travel time satisfies the Eikonal equation |∇T|=1/v, where T is the travel-time field. We solve T using FMM (per source) and predict first arrivals by sampling T at receiver positions. Because ray paths bend with velocity, inversion is nonlinear: we iteratively update slowness s(x)=1/v(x). Sensitivities are computed by backtracing rays from receivers to the source along -∇T and accumulating path lengths per cell to form a sparse Jacobian. Assumptions: high-frequency (ray) approximation, first arrivals reliably picked, and results are 2D unless explicitly compiled as 2.5D from multiple 2D lines.</>
@@ -352,7 +352,7 @@ export default function PhysicsPage() {
                             <strong className="text-white/90">Implementation Status:</strong>
                             <p className="mt-1">
                               {method.id === "ert_ip" && (
-                                <>Forward: Poisson equation for potential with spatial conductivity/resistivity. Inversion: regularized nonlinear (Gauss-Newton/iterative), robust norms supported. Outputs: resistivity volume, slices, QC, misfit.</>
+                                <>Available: QC metrics, plots and observation admission. Synthetic candidate: bounded 2.5D forward and regularized inversion; field use is not enabled.</>
                               )}
                               {method.id === "seismic" && (
                                 <>Forward: Eikonal equation solved via Fast Marching Method (FMM) per shot. Sensitivities: backtrace along -∇T to build sparse path-length matrix per iteration. Inversion: outer nonlinear loop (update slowness), inner LSQR/CG solve with smoothness + damping. Outputs: 2D velocity section, ray coverage, observed vs predicted, residual maps.</>

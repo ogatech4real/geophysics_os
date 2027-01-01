@@ -19,6 +19,7 @@ export default function SeismicPage() {
         <p className="text-lg text-white/75 mb-2">Seismic Refraction Travel-Time Tomography</p>
         <p className="text-sm text-yellow-300/80 mb-8">⚠️ 2D being implemented now; 3D not implemented</p>
 
+        <p className="mb-5 text-sm text-amber-200">Educational and research reference. This method is not enabled for processing in the current ERT QC release.</p>
         <div className="space-y-6">
           <ScientificCard variant="accent" title="Implementation Status">
             <div className="space-y-3 text-sm text-white/70">

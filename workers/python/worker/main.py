@@ -39,7 +39,7 @@ from .utils import sha256_bytes
 from .errors import classify_error, create_error_report, PermanentError, TransientError
 from .retry import compute_next_run_at, retry_with_backoff
 from .logging import get_logger
-from .health import start_health_server
+from .health import start_health_server, check_dependencies
 from .publication import JobLease, LeaseLost, stage_outputs, publish_workflow_outputs
 
 # Environment (centralized config with validation)
@@ -671,7 +671,7 @@ def _process_claimed_job(job, attempt, lease):
         if not run_row or not run_row.get("created_by") or not run_row.get("workspace_id"):
             raise PermanentError("Claimed run is missing or has no tenant ownership")
         workflow_name = run_row["workflow_name"]
-        if workflow_name not in ("ert_qc", "qc_placeholder", "ert_ip_placeholder"):
+        if workflow_name != "ert_qc":
             raise PermanentError("Workflow publication not enabled")
         lease.ensure_current()
         result = execute_workflow(payload, run_row)
@@ -748,13 +748,9 @@ def main():
     
     # Start health check server
     health_port = int(os.environ.get("HEALTH_PORT", "8080"))
-    try:
-        health_thread = start_health_server(health_port)
-        logger.info("health_server_started", port=health_port)
-    except Exception as e:
-        logger.warning("health_server_start_failed", error=str(e), port=health_port)
-        # Continue without health server (non-fatal)
-    
+    start_health_server(health_port, lambda: check_dependencies(SUPABASE_URL, SERVICE_ROLE_KEY))
+    logger.info("health_server_started", port=health_port)
+
     logger.info("worker_started", engine_version=ENGINE_VERSION)
     
     # Metrics tracking

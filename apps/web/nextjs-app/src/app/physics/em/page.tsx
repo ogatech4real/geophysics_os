@@ -19,6 +19,7 @@ export default function EMPage() {
         <p className="text-lg text-white/75 mb-2">Electromagnetic Methods</p>
         <p className="text-sm text-yellow-300/80 mb-8">⚠️ 1D only; 2D/3D deferred (no Maxwell solver)</p>
 
+        <p className="mb-5 text-sm text-amber-200">Educational and research reference. This method is not enabled for processing in the current ERT QC release.</p>
         <div className="space-y-6">
           <ScientificCard variant="default" title="Implementation Status">
             <div className="space-y-3 text-sm text-white/70">

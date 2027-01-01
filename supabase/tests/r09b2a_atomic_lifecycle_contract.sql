@@ -43,10 +43,10 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub','11000000-0000-4000-8000-000000000023',true);
 select set_config('request.jwt.claims','{"sub":"11000000-0000-4000-8000-000000000023","role":"authenticated"}',true);
 insert into public.runs(id,workflow_name,status) values
- ('51000000-0000-4000-8000-000000000023','qc_placeholder','queued');
+ ('51000000-0000-4000-8000-000000000023','ert_qc','queued');
 insert into public.jobs(id,run_id,kind,status,payload) values
  ('61000000-0000-4000-8000-000000000023','51000000-0000-4000-8000-000000000023',
-  'workflow','queued','{"workflow_name":"qc_placeholder"}');
+  'workflow','queued','{"workflow_name":"ert_qc"}');
 do $test$
 begin
   begin

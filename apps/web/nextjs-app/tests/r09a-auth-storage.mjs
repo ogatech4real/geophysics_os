@@ -177,6 +177,22 @@ try {
 
   const payload = { project_id: aProject.id, method: "ert", format: "csv", raw_uri: rawUri,
     metadata: { filename: path.split("/").at(-1), bucket, path, size_bytes: bytes.length } };
+  await request(a, "/api/datasets", 400, { ...payload, method: "seismic" });
+  await request(a, "/api/datasets", 400, { ...payload, format: "xlsx" });
+  for (const workflow_name of ["qc_placeholder", "ert_ip_placeholder", "ert_inversion", "seismic_qc"]) {
+    await request(a, "/api/runs", 400, { project_id: aProject.id, workflow_name, config: {} });
+    assert.ok((await a.sdk.from("runs").insert({project_id:aProject.id,workflow_name})).error);
+    assert.ok((await a.sdk.rpc("enqueue_workflow_run", {
+      p_project_id:aProject.id,p_dataset_id:null,p_workflow_name:workflow_name,
+      p_workflow_version:workflow_name+"@0.1.0",p_config:{},p_config_hash:"a".repeat(64),
+    })).error);
+  }
+  assert.ok((await a.sdk.from("datasets").insert({...payload,method:"seismic"})).error);
+  await request(a, "/api/ai/interpret-run", 403, {run_id:randomUUID()});
+  await request(a, "/api/runs/download-zip", 403, {run_id:randomUUID()});
+  await request(null, "/api/ai/interpret-run", 401, {});
+  await request(null, "/api/runs/download-zip", 401, {});
+  pass("R10A HTTP and direct SQL capability gates, AI and legacy ZIP disabled");
   const dataset = await request(a, "/api/datasets", 201, payload);
   assert.equal(dataset.project_id, aProject.id);
   assert.equal(dataset.created_by, a.id);
@@ -228,6 +244,7 @@ try {
 
   console.log("R09A live integration groups passed:", passed);
   if (process.env.GEO_R09B_QA === "1") {
+    assert.ok(process.env.GEO_R10A_WORKER_IMAGE, "Release worker image must be built before live CI");
     const { verifyErtWorkflow } = await import("./r09b-ert-workflow.mjs");
     await verifyErtWorkflow({ a, b, aProject, bProject, request, ok, admin });
   }

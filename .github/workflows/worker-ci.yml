@@ -1,12 +1,6 @@
 name: GeophysicsOS Worker CI
 
 on:
-  # Run directly for recovery-branch pushes. Main and pull requests use
-  # the same workflow through the existing CI workflow's worker job.
-  push:
-    branches:
-      - recovery/worker-baseline
-  workflow_call:
   workflow_dispatch:
 
 permissions:

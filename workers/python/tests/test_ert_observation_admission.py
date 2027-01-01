@@ -33,7 +33,7 @@ def fixture(raw=None, format=PACKAGE_SCHEMA_VERSION, method="ert"):
     uri = f'supabase://datasets-input/{run["created_by"]}/{run["dataset_id"]}/{digest}/raw'
     revision = {"dataset_id": run["dataset_id"], "snapshot_uri": uri, "raw_sha256": digest,
                 "size_bytes": len(raw), "method": method, "format": format,
-                "source_filename": "example.json", "registration_version": "ert-input/v1"}
+                "source_filename": "example.json" if format.startswith("ert-observation") else "example.csv", "registration_version": "ert-input/v1"}
     return raw, run, payload, revision
 
 

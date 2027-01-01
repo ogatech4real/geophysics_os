@@ -1,0 +1,16 @@
+**
+!workers/
+!workers/python/
+!workers/python/Dockerfile
+!workers/python/requirements-runtime-py312.lock
+!workers/python/worker/
+!workers/python/worker/**
+!engine/
+!engine/kernel/
+!engine/kernel/python/
+!engine/kernel/python/requirements.txt
+!engine/kernel/python/geophos_engine/
+!engine/kernel/python/geophos_engine/**
+**/__pycache__
+**/*.pyc
+**/.env*

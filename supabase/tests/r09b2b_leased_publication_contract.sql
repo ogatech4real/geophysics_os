@@ -275,7 +275,7 @@ reset role;
 set local role authenticated;
 select set_config('request.jwt.claim.sub','11000000-0000-4000-8000-000000000024',true);
 select set_config('request.jwt.claims','{"sub":"11000000-0000-4000-8000-000000000024","role":"authenticated"}',true);
-insert into public.runs(id,workflow_name,status) values ('51000000-0000-4000-8000-000000000025','qc_placeholder','queued');
+insert into public.runs(id,workflow_name,status) values ('51000000-0000-4000-8000-000000000025','ert_qc','queued');
 insert into public.jobs(id,run_id,kind,status,payload) values
  ('61000000-0000-4000-8000-000000000025','51000000-0000-4000-8000-000000000025','workflow','queued','{}');
 reset role;

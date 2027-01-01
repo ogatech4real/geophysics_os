@@ -178,7 +178,7 @@ export default function RunDetailsPage({ params }: { params: Promise<{ id: strin
         )}
 
         <div className="mb-6">
-          <RunActionsClient runId={run.id} artifacts={artifacts ?? []} />
+          <RunActionsClient />
         </div>
 
         <div className="grid gap-6 md:grid-cols-2">

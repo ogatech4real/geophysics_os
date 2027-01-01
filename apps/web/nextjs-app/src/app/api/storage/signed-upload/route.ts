@@ -70,9 +70,9 @@ export async function POST(req: Request) {
 
     // Block dangerous file extensions
     const filename = path.split("/").pop() || "";
-    if (isDangerousExtension(filename)) {
+    if (isDangerousExtension(filename) || !/\.(csv|json)$/i.test(filename)) {
       return NextResponse.json(
-        { error: "File type not allowed (dangerous extension)" },
+        { error: "Only CSV and native observation JSON uploads are enabled" },
         { status: 400 }
       );
     }

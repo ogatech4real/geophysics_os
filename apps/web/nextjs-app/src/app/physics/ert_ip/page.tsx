@@ -22,23 +22,23 @@ export default function ERTIPPage() {
           <ScientificCard variant="accent" title="Implementation Status">
             <div className="space-y-3 text-sm text-white/70">
               <div>
-                <strong className="text-white/90">Dimensionality:</strong> 2D/3D (Production-ready)
+                <strong className="text-white/90">Dimensionality:</strong> Bounded 2.5D synthetic research; QC available.
               </div>
               <div>
                 <strong className="text-white/90">Forward:</strong> Poisson equation for potential with spatial conductivity/resistivity.
               </div>
               <div>
-                <strong className="text-white/90">Inversion:</strong> Regularized nonlinear (Gauss-Newton/iterative), robust norms supported.
+                <strong className="text-white/90">Inversion:</strong> Bounded regularized synthetic candidate; measured inversion not enabled.
               </div>
               <div>
-                <strong className="text-white/90">Outputs:</strong> Resistivity volume, slices, QC, misfit.
+                <strong className="text-white/90">Outputs:</strong> QC metrics and plots; native observation admission.
               </div>
             </div>
           </ScientificCard>
 
           <ScientificCard title="Physical Principle">
             <p className="text-sm text-white/70 leading-relaxed">
-              ERT injects current I into the ground and measures resulting voltage differences ΔV. Under quasi-static conditions, the electric potential φ satisfies ∇·(σ∇φ) = -I(δ(r-r_s+) - δ(r-r_s-)), where σ is electrical conductivity (ρ=1/σ). The measured data are apparent resistivities/voltages derived from φ at electrode locations. Inversion estimates σ(x) (or ρ(x)) that best reproduces observed voltages, typically with smoothness/TV regularization. Assumptions: quasi-static, isotropic σ unless declared anisotropic, electrode positions known, and 3D results require true 3D discretization (implemented).
+              ERT injects current I into the ground and measures resulting voltage differences ΔV. Under quasi-static conditions, the electric potential φ satisfies ∇·(σ∇φ) = -I(δ(r-r_s+) - δ(r-r_s-)), where σ is electrical conductivity (ρ=1/σ). The measured data are apparent resistivities/voltages derived from φ at electrode locations. Inversion estimates σ(x) (or ρ(x)) that best reproduces observed voltages, typically with smoothness/TV regularization. Assumptions: quasi-static, isotropic σ unless declared anisotropic, electrode positions known, and 3D results require independently validated true 3D discretization.
             </p>
           </ScientificCard>
 

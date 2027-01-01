@@ -1,6 +1,6 @@
 """Run GeophysicsOS worker tests with isolated, non-production configuration.
 
-Use a Python 3.10 or 3.11 QA interpreter with the repository dependencies
+Use a Python 3.10, 3.11 or 3.12 QA interpreter with the repository dependencies
 already installed. The script never installs packages or starts a worker.
 """
 
@@ -34,8 +34,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--report-dir", type=Path, help="Optional directory for JUnit XML reports")
     args = parser.parse_args(argv)
 
-    if sys.version_info[:2] not in ((3, 10), (3, 11)):
-        print("Worker QA requires Python 3.10 or 3.11. Use the dedicated QA interpreter.", file=sys.stderr)
+    if sys.version_info[:2] not in ((3, 10), (3, 11), (3, 12)):
+        print("Worker QA requires Python 3.10, 3.11 or 3.12. Use the dedicated QA interpreter.", file=sys.stderr)
         return 2
 
     worker_dir = Path(__file__).resolve().parent

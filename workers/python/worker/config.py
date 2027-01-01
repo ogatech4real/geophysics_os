@@ -5,6 +5,8 @@ Centralizes environment variable access and provides startup validation.
 """
 
 import os
+import re
+from pathlib import Path
 import uuid
 from typing import Optional
 
@@ -73,6 +75,12 @@ def validate_environment() -> None:
 SUPABASE_URL = get_required_env("SUPABASE_URL").rstrip("/")
 SERVICE_ROLE_KEY = get_required_env("SUPABASE_SERVICE_ROLE_KEY")
 WORKER_ID = get_optional_env("WORKER_ID", f"worker-{uuid.uuid4()}")
-WORKER_VERSION = get_optional_env("WORKER_VERSION", "0.1.0")
-ENGINE_VERSION = get_optional_env("ENGINE_VERSION", "dev")
+# A built release image records its exact source commit. Runtime environment
+# variables cannot falsely override that provenance.
+_revision_file = Path(__file__).resolve().parent.parent / "release-revision.txt"
+RELEASE_REVISION = _revision_file.read_text(encoding="ascii").strip() if _revision_file.is_file() else None
+if RELEASE_REVISION is not None and not re.fullmatch(r"[0-9a-f]{40}", RELEASE_REVISION):
+    raise RuntimeError("Invalid embedded release revision")
+WORKER_VERSION = RELEASE_REVISION or get_optional_env("WORKER_VERSION", "0.1.0")
+ENGINE_VERSION = RELEASE_REVISION or get_optional_env("ENGINE_VERSION", "dev")
 

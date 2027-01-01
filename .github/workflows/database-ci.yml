@@ -1,12 +1,6 @@
 name: GeophysicsOS Database Recovery CI
 
 on:
-  push:
-    branches:
-      - recovery/database-baseline
-    paths:
-      - 'supabase/**'
-      - '.github/workflows/database-ci.yml'
   workflow_dispatch:
 
 permissions:

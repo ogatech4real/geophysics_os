@@ -1,28 +1,22 @@
-# Dockerfile for Geophysics OS Python Worker
-FROM python:3.11-slim
-
-# Set working directory
+# Build from the repository root; CI resolves PYTHON_BASE to an immutable digest.
+ARG PYTHON_BASE=python:3.12-slim-bookworm
+FROM ${PYTHON_BASE}
+ARG SOURCE_REVISION
 WORKDIR /app
-
-# Copy requirements first (for better caching)
-# Only runtime dependencies (no pytest, no dev tools)
-# Build context should be repository root for this to work
-COPY workers/python/requirements.txt .
-COPY workers/python/worker/requirements.txt ./worker/
-
-# Install Python dependencies (runtime only)
-RUN pip install --no-cache-dir -r requirements.txt && \
-    pip install --no-cache-dir -r worker/requirements.txt
-
-# Copy engine code (needed for geophos_engine imports)
-# Build context must be repository root
+COPY workers/python/requirements-runtime-py312.lock /app/requirements-runtime.lock
+COPY engine/kernel/python/requirements.txt /app/engine-requirements.txt
+RUN python -c 'import re,sys; assert re.fullmatch("[0-9a-f]{40}",sys.argv[1]), "Supply the exact source commit"' "$SOURCE_REVISION" \
+    && python -m pip install --no-cache-dir --only-binary=:all: -r requirements-runtime.lock -r engine-requirements.txt \
+    && python -m pip check \
+    && printf '%s\n' "$SOURCE_REVISION" > /app/release-revision.txt \
+    && groupadd --system --gid 10001 geophos \
+    && useradd --system --uid 10001 --gid 10001 --create-home geophos
 COPY engine/kernel/python/geophos_engine ./geophos_engine
-
-# Copy worker code
-COPY workers/python/worker/ ./worker/
-
-# Set Python path so imports work
-ENV PYTHONPATH=/app
-
-# Run worker
+COPY workers/python/worker ./worker
+ENV PYTHONPATH=/app PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 \
+    MPLBACKEND=Agg MPLCONFIGDIR=/tmp/geophos-mpl OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
+    GEO_RELEASE_REVISION=${SOURCE_REVISION} HEALTH_PORT=8080
+LABEL org.opencontainers.image.revision=${SOURCE_REVISION}
+USER 10001:10001
+EXPOSE 8080
 CMD ["python", "-m", "worker.main"]

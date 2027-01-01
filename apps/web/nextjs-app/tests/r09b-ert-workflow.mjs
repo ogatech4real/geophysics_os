@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 
 const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
 
@@ -37,7 +38,49 @@ export async function verifyErtWorkflow({ a, b, aProject, bProject, request, ok,
   async function details(user, runId) {
     return request(user, "/api/runs/details?run_id=" + runId, 200);
   }
+  let releaseImageRuns = 0;
+  async function processUsingReleaseImage(runId, attempt) {
+    const image = process.env.GEO_R10A_WORKER_IMAGE;
+    assert.equal(image, "geophos-worker:" + process.env.GITHUB_SHA);
+    const name = "geophos-r10a-" + randomUUID();
+    const env = {...process.env, SUPABASE_URL:"http://127.0.0.1:54321"};
+    try {
+      const launch = spawnSync("docker", ["run","-d","--network","host","--name",name,
+        "-e","SUPABASE_URL","-e","SUPABASE_SERVICE_ROLE_KEY","-e","WORKER_ID",
+        "-e","HEALTH_PORT=18081","-e","OPENAI_API_KEY=",image],
+        {env, encoding:"utf8", timeout:30000});
+      assert.equal(launch.status, 0, "Release worker image could not start");
+      let result;
+      let ready = false;
+      const deadline = Date.now() + 120000;
+      while (Date.now() < deadline) {
+        try {
+          const health = await fetch("http://127.0.0.1:18081/ready", {signal:AbortSignal.timeout(2000)});
+          ready = health.status === 200;
+          await health.body?.cancel();
+        } catch {}
+        result = await details(a,runId);
+        if (result.run.status === "failed") throw new Error("Release worker job failed");
+        if (ready && result.run.status === "succeeded") break;
+        await delay(1000);
+      }
+      assert.ok(ready, "Real worker dependency readiness did not pass");
+      assert.equal(result?.run.status, "succeeded", "Release worker did not process the real queue");
+      assert.equal(result.jobs[0].attempts, attempt);
+      assert.equal(result.run.worker_version, process.env.GITHUB_SHA);
+      assert.equal(result.run.engine_version, process.env.GITHUB_SHA);
+      releaseImageRuns++;
+      console.log("PASS R10A running release image consumed real queued job, attempt", attempt);
+    } finally {
+      spawnSync("docker", ["rm","-f",name], {stdio:"ignore",timeout:30000});
+    }
+  }
   async function processQueuedRun(runId, attempt = 1) {
+    // First successful QC and retry/reclaimed-lease fixtures execute the built,
+    // normally polling image. Other detailed cases keep their existing one-shot harness.
+    if (process.env.GEO_R10A_WORKER_IMAGE && (releaseImageRuns === 0 || attempt === 2)) {
+      return processUsingReleaseImage(runId, attempt);
+    }
     const execution = spawnSync("python", [resolve(repo, "workers/python/tests/r09b_worker_once.py"), runId, String(attempt)], {
       cwd: repo, stdio: "inherit", timeout: 120000,
       env: {...process.env, SUPABASE_URL:"http://127.0.0.1:54321", MPLBACKEND:"Agg",
@@ -529,6 +572,9 @@ export async function verifyErtWorkflow({ a, b, aProject, bProject, request, ok,
   assert.match(invalidNativeFormatDone.jobs[0].last_error,/ERT_OBSERVATION_PACKAGE_INVALID/);
   await request(a,"/api/runs",400,{...config(native,aProject),workflow_name:"ert_inversion"});
   console.log("PASS R09C.1B invalid uncertainty and mislabeled legacy bytes fail closed; inversion remains disabled");
+  if (process.env.GEO_R10A_WORKER_IMAGE) {
+    assert.equal(releaseImageRuns, 3, "Expected real worker image first-run, retry and expired lease recovery");
+  }
 
 
 }

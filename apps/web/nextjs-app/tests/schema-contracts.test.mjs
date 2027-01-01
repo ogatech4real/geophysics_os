@@ -6,7 +6,7 @@ import {
   InterpretationArtifactSchema, ArtifactMetadataSchema,
 } from "../src/lib/contracts.ts";
 import { ProjectCreateSchema } from "../src/lib/schemas.ts";
-import { Workflows } from "../src/lib/workflows/registry.ts";
+import { Workflows, isSupportedErtInput, isSupportedInputSize, MAX_ERT_INPUT_BYTES } from "../src/lib/workflows/registry.ts";
 
 const id = "a4edcbf1-029a-42c3-8fe0-8e24329e3025";
 const legacyId = "00000000-0000-0000-0000-000000000001";
@@ -70,7 +70,7 @@ test("artifact metadata accepts provenance and rejects invalid byte counts", () 
 });
 
 test("workflow registry accepts legacy dataset ID format and rejects malformed IDs", () => {
-  assert.equal(Workflows.length, 3);
+  assert.deepEqual(Workflows.map(workflow => workflow.name), ["ert_qc"]);
   const ert = Workflows.find((workflow) => workflow.name === "ert_qc");
   assert.ok(ert);
   assert.equal(ert.configSchema.safeParse({ dataset_id: legacyId }).success, true);
@@ -133,4 +133,19 @@ test("R09B unnormalized dataset contract accepts the database defaults and rejec
     { ...fresh, normalized_uri: "supabase://datasets-norm/fixture/normalized.json" },
     { ...fresh, normalized_dataset_sha256: "a".repeat(64) },
   ]) assert.throws(() => assertUnnormalizedDataset(invalid), { code: "ERR_ASSERTION" });
+});
+
+
+test("release input admission is limited to QC CSV and native DC observation JSON", () => {
+  for (const f of ["csv", "auto-detect", "syscal"]) assert.ok(isSupportedErtInput("ert", f, "survey.CSV"));
+  assert.ok(isSupportedErtInput("ert_ip", "csv", "survey.csv"));
+  assert.ok(isSupportedErtInput("ert", "ert-observation-package/v1", "observations.json"));
+  for (const [method, format, file] of [
+    ["seismic", "csv", "survey.csv"], ["ert", "xlsx", "survey.xlsx"],
+    ["ert", "csv", "survey.json"], ["ert_ip", "ert-observation-package/v1", "observations.json"],
+    ["ert", "ert-observation-package/v2", "observations.json"],
+  ]) assert.equal(isSupportedErtInput(method, format, file), false);
+  for (const bad of [0, -1, NaN, 2.5, Infinity, MAX_ERT_INPUT_BYTES + 1]) assert.equal(isSupportedInputSize(bad), false);
+  assert.ok(isSupportedInputSize(1));
+  assert.ok(isSupportedInputSize(MAX_ERT_INPUT_BYTES));
 });

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { CreateRunForm } from "@/components/CreateRunForm";
 import { ScientificCard } from "@/components/ScientificCard";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -24,7 +24,6 @@ export function RunsClient({
   initialProjects: Project[];
   initialRuns: Run[];
 }) {
-  const router = useRouter();
   const params = useSearchParams();
 
   const [runs, setRuns] = useState<Run[]>(initialRuns ?? []);
@@ -66,7 +65,7 @@ export function RunsClient({
             </p>
           </ScientificCard>
         ) : (
-          <CreateRunForm projects={initialProjects} onCreated={() => router.refresh()} />
+          <CreateRunForm projects={initialProjects} />
         )}
 
         <ScientificCard title="Controls" variant="subtle">
