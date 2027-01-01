@@ -135,6 +135,59 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  simpeg-robustness:
+    name: Isolated synthetic ERT robustness assessment (Python 3.12)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+      MPLBACKEND: Agg
+    defaults:
+      run:
+        working-directory: engine/kernel/python
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: engine/kernel/python/benchmarks/r09c0-simpeg-requirements.txt
+      - name: Install isolated candidate dependencies
+        run: |
+          python -m pip install -r benchmarks/r09c0-simpeg-requirements.txt
+          python -m pip check
+          python -m pip freeze > simpeg-robustness-dependencies.txt
+      - name: Assess multiple synthetic truths and controlled perturbations
+        run: |
+          status=0
+          python -m benchmarks.r09c3b1_robustness > simpeg-robustness.json || status=$?
+          python - <<'REPORT'
+          import json
+          with open("simpeg-robustness.json") as stream:
+              r = json.load(stream)
+          print(json.dumps({k:r[k] for k in ("audit_revision", "limits",
+                "training_observations", "heldout_observations", "parameter_count",
+                "comparisons", "all_mesh_screens_passed", "same_input_identity_gate",
+                "synthetic_robustness_gate_passed", "field_inversion_qualified",
+                "calibrated_uncertainty_qualified", "elapsed_seconds")}, indent=2))
+          for case in r["cases"]:
+              print(json.dumps({k:case[k] for k in ("case", "metrics", "checks", "mesh_screen")}, indent=2))
+          REPORT
+          exit "$status"
+      - name: Retain robustness results and exact dependencies
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: r09c3b1-simpeg-robustness
+          path: |
+            engine/kernel/python/simpeg-robustness.json
+            engine/kernel/python/simpeg-robustness-dependencies.txt
+          if-no-files-found: ignore
+          retention-days: 14
+
   auth-storage:
     name: Real Supabase Auth, Storage, queue and ERT QC
     runs-on: ubuntu-24.04

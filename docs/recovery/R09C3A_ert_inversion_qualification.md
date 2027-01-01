@@ -202,3 +202,9 @@ Any uncertainty estimate must be described with its assumptions and tested
 for calibration; do not interpret the present objective or centroid as
 an uncertainty bound. Field-data validation and real deployment remain
 separate later gates; no database or hosted service change is required.
+
+R09C.3B1 extends this isolated candidate through a frozen multi-truth and
+single-factor perturbation study. See
+[R09C3B1_ert_robustness_protocol.md](R09C3B1_ert_robustness_protocol.md).
+Neither a successful robustness gate nor a converged optimizer qualifies
+field inversion, calibrated uncertainty, or mesh independence.
