@@ -59,3 +59,7 @@ Fly build arguments or the example file, for privileged credentials.
 The offline check does not authenticate a key, access a hosted instance,
 or prove that separate deployment secret stores match. Do not deploy
 until the independent image-security and hosted-staging gates are cleared.
+
+### R10C3.1 fresh staging
+
+Use the existing NEXT_PUBLIC_SUPABASE_ANON_KEY variable for a new publishable key and SUPABASE_SERVICE_ROLE_KEY for a new server-only secret key. Use different named server-only secrets for web and worker. The new worker handles opaque secret keys without a JWT Bearer header. Existing disposable legacy JWT behavior remains. The cloud jobs mode is selected via command arguments, not by environment flags. See [fresh target and deployment contract](recovery/R10C31_cloud_transition.md); no hosted compatibility is established until actual staging tests pass.

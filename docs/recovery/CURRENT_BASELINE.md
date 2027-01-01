@@ -1,6 +1,6 @@
 # Current baseline and checkpoint
 
-- Last independently validated functional checkpoint: b11f8c437f796aae98d665c003b2a9b675d22b9d (recovery/release-baseline), R10C2. All seven Release CI jobs passed (CI #27; run 53139750329).
+- Latest functional CI checkpoint: b49479ad6fc21c20304c217ef6b7d5890724a373 (recovery/release-baseline), R10C3, CI #28 run 53147701925 succeeded. Retained security disposition still blocked: 54 HIGH OS-package findings, zero CRITICAL, no reported fixes. R10C2 operational acceptance remains independently verified below.
 - R09C3B2 scientific checkpoint: c167ac41ddc224660b86f687714fc9db9b0c1d84 (recovery/scientific-baseline).
 - Functional CI evidence: https://github.com/ogatech4real/geophysics_os/actions/runs/53139750329 (seven jobs). 22 release preflight, 222 worker and 34 web contract tests; real Auth/Storage, queue/retry/lease recovery, Chromium upload, worker completion, verified QC summary and ZIP hashes, cross-tenant denial and failed-run export denial.
 - Prior local regression: 282 engine tests plus 30 subtests; 206 worker tests passed.
@@ -12,3 +12,5 @@
 - Current candidate: R10C3 applies signed-repository upgrades, reconciles complete installed-package/scan inventories, reruns hardened actual worker operations and retains checksummed disposition and exact worker archive only if technical security gates pass. [Security and staging contract](R10C3_security_and_staging.md). Any unresolved HIGH/CRITICAL blocks external staging. Separate authorized hosted qualification, fresh digest-specific security review, actual hosted web artifact, rollback and backup restoration remain pending. No hosted deployment or public clearance is authorized; measured inversion is a separate data-dependent workstream.
 - Public workflow: ert_qc@0.1.0 only. Supported input: 1 byte–20 MiB ERT CSV (csv, auto-detect, syscal) or explicit ert-observation-package/v1 JSON (DC ERT). Legacy CSV may include IP observations, but IP inversion is not enabled. Excel and other formats are deferred pending separate qualification.
 - The scientific SimPEG environment remains separate; field inversion is not enabled and the current worker image does not install research-only SimPEG dependencies.
+
+- R10C3.1 candidate: fresh isolated Supabase target, tracked-source credential hygiene and owner-led rotation, provider-neutral worker contract, bounded Cloud Run Jobs candidate alongside original continuous worker. See [transition and staged gates](R10C31_cloud_transition.md). Hosted and security clearance remain blocked; no resources provisioned.

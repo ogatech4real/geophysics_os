@@ -15,7 +15,10 @@ It does NOT contain:
 - Plot generation
 """
 
+import argparse
 import os
+import signal
+from threading import Event
 import time
 import json
 import uuid
@@ -40,6 +43,8 @@ from .errors import classify_error, create_error_report, PermanentError, Transie
 from .retry import compute_next_run_at, retry_with_backoff
 from .logging import get_logger
 from .health import start_health_server, check_dependencies
+from .supabase_headers import service_headers
+from .batch import run_batch
 from .publication import JobLease, LeaseLost, stage_outputs, publish_workflow_outputs
 
 # Environment (centralized config with validation)
@@ -65,8 +70,7 @@ RPC = f"{SUPABASE_URL}/rest/v1/rpc"
 STORAGE = f"{SUPABASE_URL}/storage/v1"
 
 HEADERS = {
-    "apikey": SERVICE_ROLE_KEY,
-    "Authorization": f"Bearer {SERVICE_ROLE_KEY}",
+    **service_headers(SERVICE_ROLE_KEY),
     "Content-Type": "application/json",
     "Prefer": "return=representation",
 }
@@ -308,8 +312,7 @@ def storage_upload(bucket: str, path: str, content: bytes, content_type: str = "
     # Upload
     url = f"{STORAGE}/object/{bucket}/{normalized_path}"
     headers = {
-        "apikey": SERVICE_ROLE_KEY,
-        "Authorization": f"Bearer {SERVICE_ROLE_KEY}",
+        **service_headers(SERVICE_ROLE_KEY),
         "Content-Type": content_type,
         "x-upsert": "true",
     }
@@ -736,8 +739,38 @@ def _process_claimed_job(job, attempt, lease):
         raise raised
 
 
-def main():
-    """Main worker loop - orchestration only."""
+
+def main(argv=None):
+    """Choose a continuous poller or bounded, non-HTTP batch execution."""
+    parser = argparse.ArgumentParser(description="GeophysicsOS worker")
+    parser.add_argument("--mode", choices=("continuous", "batch"), default="continuous")
+    parser.add_argument("--max-jobs", type=int)
+    parser.add_argument("--claim-window-seconds", type=int)
+    args = parser.parse_args(argv)
+    if args.mode == "batch":
+        if args.max_jobs is None or args.claim_window_seconds is None:
+            parser.error("Batch execution requires both explicit limits")
+        stopped = Event()
+        signal.signal(signal.SIGTERM, lambda *_: stopped.set())
+        signal.signal(signal.SIGINT, lambda *_: stopped.set())
+        try:
+            claimed = run_batch(args.max_jobs, args.claim_window_seconds,
+                                validate=validate_environment,
+                                ready=lambda: check_dependencies(SUPABASE_URL, SERVICE_ROLE_KEY),
+                                claim=rpc_lock_next_job, process=process_job, stopped=stopped)
+            logger.info("batch_completed", claims=claimed)
+        except Exception as error:
+            # Do not leak raw request/credential values to the cloud logs.
+            logger.warning("batch_failed", error_type=type(error).__name__)
+            return 1
+        return 0
+    if args.max_jobs is not None or args.claim_window_seconds is not None:
+        parser.error("Batch limits require --mode batch")
+    return run_continuous()
+
+
+def run_continuous():
+    """Original continuous poller; readiness and retry semantics unchanged."""
     # Validate environment at startup
     try:
         validate_environment()
@@ -867,4 +900,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

@@ -1,0 +1,26 @@
+{
+  "schema": "geophysics-os/worker-deployment/v1",
+  "dockerfile": "workers/python/Dockerfile",
+  "build_context": ".",
+  "platform": "linux/amd64",
+  "resource_profile": {"memory_bytes": 536870912, "cpu_count": 1},
+  "continuous": {
+    "command": ["python", "-m", "worker.main"],
+    "health_port": 8080,
+    "readiness_path": "/ready",
+    "min_instances": 1,
+    "public_ingress": false,
+    "provider_candidate": "google-cloud-run-worker-pool"
+  },
+  "batch": {
+    "command": ["python", "-m", "worker.main", "--mode", "batch", "--max-jobs", "4", "--claim-window-seconds", "120"],
+    "provider_candidate": "google-cloud-run-job",
+    "tasks": 1,
+    "parallelism": 1,
+    "max_retries": 0,
+    "task_timeout_seconds": 240,
+    "scheduler_interval_minutes": 5,
+    "public_ingress": false
+  },
+  "deployment_authorized": false
+}

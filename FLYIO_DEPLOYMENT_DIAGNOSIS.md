@@ -54,7 +54,7 @@ fly secrets list
 cd workers/python
 
 fly secrets set SUPABASE_URL="https://snajxfxwhheasrixzlul.supabase.co"
-fly secrets set SUPABASE_SERVICE_ROLE_KEY="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InNuYWp4Znh3aGhlYXNyaXh6bHVsIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc2NzAwNDQyNywiZXhwIjoyMDgyNTgwNDI3fQ.1XD6xqoLQV8DhvnDVQiV6A3mcIdNrq_YJwYePR1sUOE"
+fly secrets set SUPABASE_SERVICE_ROLE_KEY="[REDACTED_LEGACY_CREDENTIAL]"
 
 # Optional but recommended:
 fly secrets set WORKER_VERSION="0.1.0"
@@ -116,7 +116,7 @@ cd workers/python
 
 # Set required secrets
 fly secrets set SUPABASE_URL="https://snajxfxwhheasrixzlul.supabase.co"
-fly secrets set SUPABASE_SERVICE_ROLE_KEY="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InNuYWp4Znh3aGhlYXNyaXh6bHVsIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc2NzAwNDQyNywiZXhwIjoyMDgyNTgwNDI3fQ.1XD6xqoLQV8DhvnDVQiV6A3mcIdNrq_YJwYePR1sUOE"
+fly secrets set SUPABASE_SERVICE_ROLE_KEY="[REDACTED_LEGACY_CREDENTIAL]"
 ```
 
 ### Action 2: Restart Machines

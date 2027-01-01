@@ -90,7 +90,7 @@ export async function verifyOperationalReadiness({makeUser,request,ok,admin}) {
     proxies.add(p);
     return p;
   }
-  async function start(port,p = null) {
+  async function start(port,p = null,batchLimit = 0) {
     const id = "r10c2-"+randomUUID();
     const w = {id,port,started:now()};
     containers.add(id); // Register before launch, including partial failure.
@@ -98,7 +98,7 @@ export async function verifyOperationalReadiness({makeUser,request,ok,admin}) {
       "--memory=512m","--memory-swap=512m","--cpus=1",
       "--cap-drop=ALL","--security-opt=no-new-privileges=true",
       "-e","SUPABASE_URL","-e","SUPABASE_SERVICE_ROLE_KEY","-e","WORKER_ID",
-      "-e","HEALTH_PORT="+port,"-e","OPENAI_API_KEY=",imageId],
+      "-e","HEALTH_PORT="+port,"-e","OPENAI_API_KEY=",imageId,...(batchLimit ? ["python","-m","worker.main","--mode","batch","--max-jobs",String(batchLimit),"--claim-window-seconds","120"] : [])],
       {...process.env,SUPABASE_URL:p?.origin ?? local,WORKER_ID:id});
     return w;
   }
@@ -397,6 +397,60 @@ export async function verifyOperationalReadiness({makeUser,request,ok,admin}) {
       worker:await metrics(replacement),run:rollback,version_rollback_tested:false,database_restore_tested:false};
     await allTerminal();
     await remove(replacement);
+    stage="bounded_batch";
+    // A finite execution must exit when idle, respect its claim limit, and
+    // preserve the same immutable/fenced publication contract under overlap.
+    async function exit(w,expected) {
+      await until("batch process exit",async()=>!(await inspect(w)),60000);
+      const code=Number(await docker(["inspect","--format","{{.State.ExitCode}}",w.id]));
+      assert.equal(code,expected);
+      await remove(w);
+      return code;
+    }
+    const idleExit=await exit(await start(18105,null,4),0);
+    const ba=await tenant("batch-a"), bb=await tenant("batch-b");
+    const first=await enqueue(ba,workload(csv,5),5);
+    const second=await enqueue(bb,native,nativeRows,"ert-observation-package/v1");
+    const bp=await proxy();
+    bp.fault("database");
+    const faultExit=await exit(await start(18106,bp,1),1);
+    assert.ok(bp.rejected("database")>0);
+    assert.ok((await Promise.all([first,second].map(job))).every(j=>j.status==="queued" && j.attempts===0));
+    bp.fault(null);
+    const limited=await start(18106,null,1);
+    const limitedExit=await exit(limited,0);
+    const afterLimited=await Promise.all([first,second].map(job));
+    assert.equal(afterLimited.filter(j=>j.status==="succeeded" && j.attempts===1).length,1);
+    assert.equal(afterLimited.filter(j=>j.status==="queued" && j.attempts===0).length,1);
+    const third=await enqueue(ba,workload(csv,500),500);
+    const outstanding=[first,second].filter((_,i)=>afterLimited[i].status==="queued").concat(third);
+    bp.arm();
+    const overlappingA=await start(18107,bp,1);
+    const held=await until("first batch committed claim",()=>bp.claim(),20000);
+    assert.ok(outstanding.some(f=>f.jobId===held.id));
+    const resourcesA=await metrics(overlappingA);
+    const overlappingB=await start(18108,null,1);
+    const overlapExitB=await exit(overlappingB,0);
+    const otherFixture=outstanding.find(f=>f.jobId!==held.id);
+    assert.equal((await job(otherFixture)).status,"succeeded");
+    assert.equal((await job(outstanding.find(f=>f.jobId===held.id))).status,"running");
+    bp.release();
+    const overlapExitA=await exit(overlappingA,0);
+    const batchRuns=[];
+    for(const f of [first,second,third]) batchRuns.push(await verified(f,1,f.t===ba?bb:ba));
+    assert.deepEqual(new Set(batchRuns.map(r=>r.worker_id)),new Set([limited.id,overlappingA.id,overlappingB.id]));
+    await allTerminal();
+    writeFileSync(join(evidence,"batch-readiness.json"),JSON.stringify({
+      schema:"geophysics-os/batch-readiness/v1",source_revision:revision,worker_image_id:imageId,
+      ci_run_id:process.env.GITHUB_RUN_ID,ci_run_attempt:process.env.GITHUB_RUN_ATTEMPT,
+      scope:"disposable_only",deployment_authorized:false,
+      profile:{memory_bytes:cap,cpu_count:1},idle_exit:idleExit,
+      dependency_failure_exit:faultExit,attempts_preserved_during_fault:true,
+      claim_limit:1,limit_exit:limitedExit,queued_after_limit:1,
+      simultaneous_distinct_claims:2,overlap_exits:[overlapExitA,overlapExitB],
+      overlap_resources:resourcesA,runs:batchRuns,queue_empty:true
+    },null,2)+"\n",{flag:"wx"});
+    console.log("PASS R10C3.1 finite worker empty exit, dependency failure, claim bound, overlapping execution and verified publications");
     for(const p of proxies) { await p.close(); proxies.delete(p); }
     report.status="passed";
     writeFileSync(join(evidence,"operational-readiness.json"),JSON.stringify(report,null,2)+"\n",{flag:"wx"});

@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from release_preflight import (  # noqa: E402
     ContractError, EVIDENCE_FILES, SOURCE_FILES, finalize, key_role_sanity,
     migration_index, preflight, sha256, validate_environment, validate_fly,
-    validate_tracked_paths, validate_web_template, staging_check,
+    validate_tracked_paths, validate_web_template, staging_check, validate_worker_configuration,
 )
 from release_security import BASELINE_FILE, build_disposition, summarize
 
@@ -76,13 +76,22 @@ class ConfigurationTests(unittest.TestCase):
     def test_hosted_plan_is_offline_and_requires_https_without_qa_flags(self):
         env = local_env()
         env.pop("GEO_R09A_QA")
-        env["SUPABASE_URL"] = env["NEXT_PUBLIC_SUPABASE_URL"] = "https://fixture-project.supabase.co"
+        env["GEO_EXPECTED_STAGING_SUPABASE_REF"] = "a" * 20
+        env["GEO_LEGACY_SUPABASE_REF"] = "b" * 20
+        env["NEXT_PUBLIC_SUPABASE_ANON_KEY"] = "sb_publishable_" + "x" * 28
+        env["SUPABASE_SERVICE_ROLE_KEY"] = "sb_secret_" + "y" * 28
+        env["SUPABASE_URL"] = env["NEXT_PUBLIC_SUPABASE_URL"] = "https://" + "a" * 20 + ".supabase.co"
         self.assertFalse(validate_environment(env, "hosted-plan")["credentials_authenticated"])
         for value in ("http://fixture-project.supabase.co", LOCAL, "https://supabase.co.evil.invalid",
                       "https://fixture-project.supabase.co/path", "https://user@fixture-project.supabase.co",
                       "https://fixture-project.supabase.co:443", "https://fixture-project.supabase.co?x=1"):
             with self.subTest(value=value), self.assertRaises(ContractError):
                 validate_environment({**env, "SUPABASE_URL": value, "NEXT_PUBLIC_SUPABASE_URL": value}, "hosted-plan")
+        for bad in ({"GEO_LEGACY_SUPABASE_REF": "a" * 20}, {"GEO_EXPECTED_STAGING_SUPABASE_REF": "c" * 20},
+                    {"GEO_LEGACY_SUPABASE_REF": ""}, {"SUPABASE_SERVICE_ROLE_KEY": SERVICE},
+                    {"NEXT_PUBLIC_SUPABASE_ANON_KEY": ANON}):
+            with self.subTest(bad=list(bad)), self.assertRaises(ContractError):
+                validate_environment({**env, **bad}, "hosted-plan")
         for qa_flag in ("GEO_R09A_QA", "GEO_R09B_QA", "GEO_R10B_BROWSER_QA", "GEO_R10C2_QA"):
             with self.subTest(qa_flag=qa_flag), self.assertRaises(ContractError):
                 validate_environment({**env, qa_flag: "1"}, "hosted-plan")
@@ -119,6 +128,17 @@ class ConfigurationTests(unittest.TestCase):
         for path in (".idea/workspace.xml", ".IDEA/x", "worker.iml", ".env", ".ENV.local", "apps/web/.env.production", "worker/fly.toml"):
             with self.subTest(path=path), self.assertRaises(ContractError):
                 validate_tracked_paths(["fly.toml", path])
+
+    def test_worker_contract_without_fly_dependency(self):
+        validate_tracked_paths(["deploy/worker-contract.json"])
+        root = Path(__file__).resolve().parents[2]
+        config = json.loads((root / "deploy/worker-contract.json").read_text())
+        self.assertEqual(validate_worker_configuration(config)["batch"]["max_retries"], 0)
+        for key, value in (("max_retries", 3), ("public_ingress", True), ("task_timeout_seconds", 999)):
+            bad = copy.deepcopy(config)
+            bad["batch"][key] = value
+            with self.subTest(key=key), self.assertRaises(ContractError):
+                validate_worker_configuration(bad)
 
     def test_template_must_be_blank_and_complete(self):
         validate_web_template(TEMPLATE)
@@ -221,6 +241,7 @@ class EvidenceTests(unittest.TestCase):
         self.write(self.root / "engine/kernel/python/requirements.txt", pins)
         self.write(self.root / ".gitignore", ".next/\n")
         self.write(self.root / "fly.toml", FLY)
+        self.write(self.root / "deploy/worker-contract.json", (Path(__file__).resolve().parents[2] / "deploy/worker-contract.json").read_text())
         self.write(self.root / "apps/web/nextjs-app/.env.example", TEMPLATE)
         for i in range(1, 28):
             self.write(self.root / f"supabase/migrations/{i:04d}_fixture.sql", f"-- {i}\n")
@@ -259,6 +280,19 @@ class EvidenceTests(unittest.TestCase):
             "web-audit.json": {"auditReportVersion": 2, "vulnerabilities": {},
                                "metadata": {"vulnerabilities": dict.fromkeys(
                                    ("info", "low", "moderate", "high", "critical", "total"), 0)}},
+        }
+        source = self.values["operational-readiness.json"]
+        runs = [copy.deepcopy(source["capacity"]["runs"][i]) for i in (0, 4, 7)]
+        runs[1]["worker_id"] = source["interruption"]["run"]["worker_id"]
+        runs[2]["worker_id"] = source["capacity"]["workers"][1]["worker_id"]
+        self.values["batch-readiness.json"] = {
+            "schema": "geophysics-os/batch-readiness/v1", "source_revision": self.revision,
+            "worker_image_id": self.image, "ci_run_id": "123", "ci_run_attempt": "1",
+            "scope": "disposable_only", "deployment_authorized": False,
+            "profile": source["profile"], "idle_exit": 0, "dependency_failure_exit": 1,
+            "attempts_preserved_during_fault": True, "claim_limit": 1, "limit_exit": 0,
+            "queued_after_limit": 1, "simultaneous_distinct_claims": 2, "overlap_exits": [0, 0],
+            "overlap_resources": source["capacity"]["workers"][0], "runs": runs, "queue_empty": True,
         }
         self.values["image-scan-summary.json"] = summarize(self.values["image-vulnerabilities.json"],
                                                             self.values["worker-image-inspect.json"][0])
@@ -300,6 +334,22 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(len(self.before["migrations"]), 27)
         self.assertEqual(self.before["source_files"]["fly.toml"], sha256(self.root / "fly.toml"))
         self.assertFalse(self.before["deployment_authorized"])
+
+    def test_provider_neutral_preflight_without_fly(self):
+        self.git("rm", "fly.toml")
+        self.git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "Retire Fly")
+        result = preflight(self.root, {}, "repository")
+        self.assertNotIn("fly.toml", result["source_files"])
+        self.assertEqual(result["worker_configuration"]["batch"]["tasks"], 1)
+
+    def test_tracked_credential_blocks_preflight(self):
+        secret = "sb_secret_" + "x" * 43
+        self.write(self.root / "fixture.md", secret)
+        self.git("add", "fixture.md")
+        self.git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "Fixture")
+        with self.assertRaises(ContractError) as err:
+            preflight(self.root, {}, "repository")
+        self.assertNotIn(secret, str(err.exception))
 
     def test_wrong_revision_or_dirty_tree_rejected(self):
         with self.assertRaises(ContractError):
@@ -517,6 +567,18 @@ class EvidenceTests(unittest.TestCase):
                 self.put_json("operational-readiness.json", bad)
                 with self.assertRaises(ContractError):
                     self.check()
+
+    def test_batch_evidence_is_mandatory_and_bound_to_image(self):
+        batch = copy.deepcopy(self.values["batch-readiness.json"])
+        for key, value in (("worker_image_id", "sha256:" + "b" * 64),
+                           ("queued_after_limit", 0), ("dependency_failure_exit", 0),
+                           ("overlap_exits", [0, 1]), ("deployment_authorized", True)):
+            bad = {**batch, key: value}
+            self.put_json("batch-readiness.json", bad)
+            with self.subTest(key=key), self.assertRaises(ContractError):
+                self.check()
+        self.put_json("batch-readiness.json", batch)
+        self.assertEqual(self.check()["batch_readiness"]["verified_jobs"], 3)
 
     def test_missing_evidence_or_non_ci_rejected(self):
         self.env["GITHUB_ACTIONS"] = "false"

@@ -16,9 +16,9 @@ from pathlib import Path
 import re
 import subprocess
 import sys
-import tomllib
 
 from release_security import build_disposition
+from release_credentials import finding_paths
 
 REVISION = re.compile(r"[0-9a-f]{40}")
 IMAGE_ID = re.compile(r"sha256:[0-9a-f]{64}")
@@ -28,7 +28,13 @@ LOCAL_ORIGIN = "http://127.0.0.1:54321"
 SOURCE_FILES = (
     ".dockerignore",
     ".github/workflows/integration-r09a-ci.yml",
-    "fly.toml",
+    "deploy/worker-contract.json",
+    "scripts/release_credentials.py",
+    "scripts/tests/test_release_credentials.py",
+    "workers/python/worker/main.py",
+    "workers/python/worker/batch.py",
+    "workers/python/worker/supabase_headers.py",
+    "workers/python/tests/test_batch_execution.py",
     "workers/python/Dockerfile",
     "workers/python/requirements-runtime-py312.lock",
     "workers/python/image_security_report.py",
@@ -61,6 +67,7 @@ EVIDENCE_FILES = (
     "migration-versions.txt",
     "web-build-id.txt",
     "operational-readiness.json",
+    "batch-readiness.json",
     "base-os-packages.tsv",
     "worker-os-packages.tsv",
     "worker-image-archive.sha256",
@@ -104,8 +111,8 @@ def validate_tracked_paths(paths: list[str]) -> None:
     require(not any((name == ".env" or name.startswith(".env.")) and
                     name != ".env.example" for name in names),
             "An environment file other than an example is tracked")
-    require([p for p in paths if Path(p).name.casefold() == "fly.toml"] == ["fly.toml"],
-            "Expected exactly the root Fly configuration")
+    require([p for p in paths if Path(p).name.casefold() == "fly.toml"] in ([], ["fly.toml"]),
+            "Unexpected duplicate Fly rollback configuration")
 
 
 def validate_fly(config: dict) -> dict:
@@ -137,6 +144,39 @@ def validate_fly(config: dict) -> dict:
     return {"resource_profile": {"memory_bytes": 512 * 1024 * 1024, "cpu_count": 1},
             "dockerfile": config["build"]["dockerfile"], "build_context": ".",
             "health_port": 8080, "readiness_path": "/ready", "scale_to_zero": False}
+
+
+def validate_worker_configuration(config: dict) -> dict:
+    """Provider-neutral resource and lifecycle contract, not a live config."""
+    expected = {
+        "schema": "geophysics-os/worker-deployment/v1",
+        "dockerfile": "workers/python/Dockerfile", "build_context": ".",
+        "platform": "linux/amd64",
+        "resource_profile": {"memory_bytes": 512 * 1024 * 1024, "cpu_count": 1},
+        "continuous": {"command": ["python", "-m", "worker.main"], "health_port": 8080,
+                       "readiness_path": "/ready", "min_instances": 1, "public_ingress": False,
+                       "provider_candidate": "google-cloud-run-worker-pool"},
+        "batch": {"command": ["python", "-m", "worker.main", "--mode", "batch", "--max-jobs", "4",
+                              "--claim-window-seconds", "120"],
+                  "provider_candidate": "google-cloud-run-job", "tasks": 1, "parallelism": 1,
+                  "max_retries": 0, "task_timeout_seconds": 240, "scheduler_interval_minutes": 5,
+                  "public_ingress": False},
+        "deployment_authorized": False,
+    }
+    require(json.dumps(config, sort_keys=True) == json.dumps(expected, sort_keys=True),
+            "Worker deployment contract differs from reviewed candidate profile")
+    return config
+
+
+def source_hashes(root: Path) -> dict:
+    # Retain the legacy Fly manifest as an optional, checksummed rollback
+    # reference, not a requirement for the new provider-neutral runtime.
+    paths = SOURCE_FILES + (("fly.toml",) if (root / "fly.toml").is_file() else ())
+    return {name: sha256(root / name) for name in paths}
+
+
+def worker_configuration(root: Path) -> dict:
+    return validate_worker_configuration(load_json(root / "deploy/worker-contract.json"))
 
 
 def validate_web_template(text: str) -> None:
@@ -195,11 +235,22 @@ def validate_environment(env: dict, mode: str) -> dict:
                 and not any(env.get(name) for name in
                             ("GEO_R09A_QA", "GEO_R09B_QA", "GEO_R10B_BROWSER_QA", "GEO_R10C2_QA")),
                 "Hosted planning needs an HTTPS Supabase origin with all QA modes disabled")
+    if mode == "hosted-plan":
+        expected = env.get("GEO_EXPECTED_STAGING_SUPABASE_REF", "")
+        legacy = env.get("GEO_LEGACY_SUPABASE_REF", "")
+        require(bool(re.fullmatch(r"[a-z0-9]{20}", expected))
+                and bool(re.fullmatch(r"[a-z0-9]{20}", legacy))
+                and expected != legacy and web == f"https://{expected}.supabase.co",
+                "Hosted plan must name a distinct new staging project and match its exact origin")
     anon = env.get("NEXT_PUBLIC_SUPABASE_ANON_KEY", "")
     service = env.get("SUPABASE_SERVICE_ROLE_KEY", "")
     require(anon != service, "Public and privileged Supabase keys must differ")
     key_role_sanity(anon, "anon")
     key_role_sanity(service, "service_role")
+    if mode == "hosted-plan":
+        require(bool(re.fullmatch(r"sb_publishable_[A-Za-z0-9_-]{20,}", anon))
+                and bool(re.fullmatch(r"sb_secret_[A-Za-z0-9_-]{20,}", service)),
+                "Fresh hosted staging requires publishable and secret API keys")
     require(not any(name.startswith("NEXT_PUBLIC_") and value == service
                     for name, value in env.items())
             and not any(env.get(name) for name in ("NEXT_PUBLIC_SUPABASE_SERVICE_ROLE_KEY",
@@ -207,7 +258,7 @@ def validate_environment(env: dict, mode: str) -> dict:
                                                     "NEXT_PUBLIC_OPENAI_API_KEY")),
             "A privileged key is configured in the web public environment")
     require(not env.get("OPENAI_API_KEY"), "AI is not an enabled release workflow")
-    require(env.get("HEALTH_PORT", "8080") == "8080", "Worker health port differs from Fly configuration")
+    require(env.get("HEALTH_PORT", "8080") == "8080", "Worker health port differs from continuous runtime configuration")
     return {"mode": mode, "environment_checked": True, "matching_supabase_origins": True,
             "credentials_authenticated": False, "ai_enabled": False}
 
@@ -219,12 +270,13 @@ def preflight(root: Path, env: dict, mode: str, expected: str | None = None) -> 
     paths = git(root, "ls-files", "-z").rstrip("\0").split("\0")
     validate_tracked_paths(paths)
     require(all(name in paths for name in SOURCE_FILES), "Release source file is not tracked")
-    fly = validate_fly(tomllib.loads((root / "fly.toml").read_text(encoding="utf-8")))
+    require(not finding_paths(root, paths), "Potential privileged Supabase credential in tracked source; run credential hygiene check")
+    config = worker_configuration(root)
     validate_web_template((root / "apps/web/nextjs-app/.env.example").read_text(encoding="utf-8"))
     return {
-        "schema": "geophysics-os/release-preflight/v1", "source_revision": revision,
-        "source_files": {name: sha256(root / name) for name in SOURCE_FILES},
-        "migrations": migration_index(root, paths), "worker_configuration": fly,
+        "schema": "geophysics-os/release-preflight/v2", "source_revision": revision,
+        "source_files": source_hashes(root),
+        "migrations": migration_index(root, paths), "worker_configuration": config,
         "environment": validate_environment(env, mode),
         "scientific_scope": "ert_qc_only", "field_inversion_qualified": False,
         "deployment_authorized": False,
@@ -365,6 +417,49 @@ def validate_operational(report: dict, revision: str, image_id: str, env: dict, 
 
 
 
+def validate_batch(report: dict, revision: str, image_id: str, env: dict, profile: dict) -> dict:
+    require(report["schema"] == "geophysics-os/batch-readiness/v1"
+            and report["source_revision"] == revision and report["worker_image_id"] == image_id
+            and report["ci_run_id"] == env["GITHUB_RUN_ID"] and report["ci_run_attempt"] == env["GITHUB_RUN_ATTEMPT"]
+            and report["scope"] == "disposable_only" and report["deployment_authorized"] is False
+            and report["profile"] == profile, "Wrong batch evidence source, image or scope")
+    require(report["idle_exit"] == 0 and report["dependency_failure_exit"] == 1
+            and report["attempts_preserved_during_fault"] is True
+            and report["claim_limit"] == 1 and report["limit_exit"] == 0
+            and report["queued_after_limit"] == 1 and report["simultaneous_distinct_claims"] == 2
+            and report["overlap_exits"] == [0, 0] and report["queue_empty"] is True,
+            "Incomplete finite execution evidence")
+    runs = report["runs"]
+    uid = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+    require(len(runs) == 3 and len({r["run_id"] for r in runs}) == 3
+            and len({r["job_id"] for r in runs}) == 3
+            and len({r["worker_id"] for r in runs}) == 3 and len({r["tenant"] for r in runs}) == 2
+            and sorted(r["format"] for r in runs) == ["csv", "csv", "ert-observation-package/v1"]
+            and all(uid.fullmatch(r["run_id"]) and uid.fullmatch(r["job_id"]) and uid.fullmatch(r["tenant"])
+                    and r["worker_id"].startswith("r10c2-") and uid.fullmatch(r["worker_id"][6:])
+                    and type(r["attempt"]) is int and r["attempt"] == 1
+                    and type(r["rows"]) is int and r["rows"] > 0
+                    and type(r["bytes"]) is int and r["bytes"] > 0
+                    and r["verified_files"] == (6 if r["format"] == "csv" else 3)
+                    and re.fullmatch(r"[0-9a-f]{64}", r["raw_sha256"])
+                    and re.fullmatch(r"[0-9a-f]{64}", r["manifest_sha256"])
+                    and r["queue_ms"] >= 0 and r["run_ms"] >= 0 for r in runs),
+            "Invalid batch publication evidence")
+    resources = report["overlap_resources"]
+    cpu = resources["cpu_max"].split()
+    require(resources["worker_id"] in {r["worker_id"] for r in runs}
+            and resources["security"] == {"cap_eff": 0, "cap_bnd": 0, "no_new_privs": 1}
+            and resources["memory_limit_bytes"] == profile["memory_bytes"]
+            and 0 < resources["memory_peak_bytes"] < profile["memory_bytes"]
+            and resources["oom_kill"] == 0 and resources["cpu_usage_usec"] > 0
+            and len(cpu) == 2 and all(n.isdecimal() for n in cpu)
+            and int(cpu[0]) == int(cpu[1]) > 0,
+            "Invalid bounded worker resource or privilege evidence")
+    return {"verified_jobs": 3, "idle_exit": True, "claim_limit_observed": True,
+            "dependency_failure_observed": True, "overlapping_distinct_claims": True,
+            "hosted_scheduler_qualified": False}
+
+
 def finalize(root: Path, evidence: Path, env: dict) -> dict:
     """Index evidence only after the disposable integration step succeeded."""
     revision = checkout_revision(root, env.get("GITHUB_SHA", ""))
@@ -373,15 +468,16 @@ def finalize(root: Path, evidence: Path, env: dict) -> dict:
             and bool(re.fullmatch(r"[1-9][0-9]*", env.get("GITHUB_RUN_ATTEMPT", ""))),
             "Final evidence index requires GitHub Actions run identity")
     before = load_json(evidence / "release-preflight.json")
-    require(before["schema"] == "geophysics-os/release-preflight/v1"
+    require(before["schema"] == "geophysics-os/release-preflight/v2"
             and before["source_revision"] == revision
             and before["environment"] == validate_environment(env, "disposable")
             and before["deployment_authorized"] is False, "Preflight is not the current disposable candidate")
-    require(before["source_files"] == {name: sha256(root / name) for name in SOURCE_FILES},
+    require(before["source_files"] == source_hashes(root),
             "Release source files changed after preflight")
-    require(before["worker_configuration"] == validate_fly(tomllib.loads((root / "fly.toml").read_text(encoding="utf-8"))),
+    require(before["worker_configuration"] == worker_configuration(root),
             "Worker configuration evidence differs from source")
     paths = git(root, "ls-files", "-z").rstrip("\0").split("\0")
+    require(not finding_paths(root, paths), "Potential privileged Supabase credential in tracked source")
     require(before["migrations"] == migration_index(root, paths), "Migration sources changed after preflight")
     versions = (evidence / "migration-versions.txt").read_text().splitlines()
     require(versions == [m["version"] for m in before["migrations"]],
@@ -437,15 +533,17 @@ def finalize(root: Path, evidence: Path, env: dict) -> dict:
             "Scanned worker archive changed or is absent")
     operational = validate_operational(load_json(evidence / "operational-readiness.json"),
                                        revision, image_id, env, before["worker_configuration"]["resource_profile"])
+    batch = validate_batch(load_json(evidence / "batch-readiness.json"), revision, image_id, env,
+                           before["worker_configuration"]["resource_profile"])
     return {
-        "schema": "geophysics-os/release-evidence/v1", "source_revision": revision,
+        "schema": "geophysics-os/release-evidence/v2", "source_revision": revision,
         "ci": {"run_id": env["GITHUB_RUN_ID"], "run_attempt": env["GITHUB_RUN_ATTEMPT"],
                "scope": "disposable_release_job_evidence"},
         "worker": {"local_image_id": image_id, "base_digest": base, "registry_digest": None},
         "web": {"build_id": build_id, "artifact_deployed": False},
         "database": {"migration_versions": versions, "disposable_only": True},
         "image_security": {"severity_counts": counts, "public_release_blocked": blocked},
-        "operational_readiness": operational,
+        "operational_readiness": operational, "batch_readiness": batch,
         "security_disposition": {"status": disposition["status"],
                                  "security_candidate_clear": disposition["security_candidate_clear"],
                                  "worker_archive_sha256": disposition["worker_archive_sha256"],
@@ -461,7 +559,7 @@ def staging_check(root: Path, evidence: Path, archive: Path) -> dict:
     """Offline integrity/eligibility check only; never authorize hosted actions."""
     repository = preflight(root, {}, "repository")
     index = load_json(evidence / "release-evidence.json")
-    require(index["schema"] == "geophysics-os/release-evidence/v1"
+    require(index["schema"] == "geophysics-os/release-evidence/v2"
             and index["source_revision"] == repository["source_revision"]
             and index["scientific_scope"] == "ert_qc_only"
             and index["field_inversion_qualified"] is False
@@ -472,7 +570,8 @@ def staging_check(root: Path, evidence: Path, archive: Path) -> dict:
             and all(sha256(evidence / name) == index["evidence_sha256"][name] for name in EVIDENCE_FILES),
             "Retained release evidence checksum mismatch")
     before = load_json(evidence / "release-preflight.json")
-    require(before["source_revision"] == repository["source_revision"]
+    require(before["schema"] == "geophysics-os/release-preflight/v2"
+            and before["source_revision"] == repository["source_revision"]
             and before["source_files"] == repository["source_files"]
             and before["migrations"] == repository["migrations"]
             and before["worker_configuration"] == repository["worker_configuration"]
@@ -525,11 +624,14 @@ def staging_check(root: Path, evidence: Path, archive: Path) -> dict:
                                        repository["source_revision"], disposition["worker_image_id"],
                                        run_env, repository["worker_configuration"]["resource_profile"])
     require(index["operational_readiness"] == operational, "Retained operational evidence is inconsistent")
+    batch = validate_batch(load_json(evidence / "batch-readiness.json"), repository["source_revision"], image_id,
+                           run_env, repository["worker_configuration"]["resource_profile"])
+    require(index["batch_readiness"] == batch, "Retained batch evidence is inconsistent")
     require(sha256(archive) == disposition["worker_archive_sha256"], "Worker archive does not match tested bytes")
-    return {"schema": "geophysics-os/staging-input-review/v1", "source_revision": repository["source_revision"],
+    return {"schema": "geophysics-os/staging-input-review/v2", "source_revision": repository["source_revision"],
             "ci": index["ci"], "worker_image_id": disposition["worker_image_id"],
             "worker_archive_sha256": disposition["worker_archive_sha256"], "technical_security_gate_clear": True,
-            "disposable_operational_evidence_valid": True, "complete_workflow_status_verified": False,
+            "disposable_operational_evidence_valid": True, "disposable_batch_evidence_valid": True, "complete_workflow_status_verified": False,
             "registry_digest": None, "hosted_web_artifact_qualified": False,
             "hosted_staging_qualified": False, "version_rollback_tested": False, "database_restore_tested": False,
             "external_staging_authorized": False, "deployment_authorized": False}

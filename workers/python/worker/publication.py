@@ -12,6 +12,7 @@ from uuid import UUID
 import requests
 
 from .config import SUPABASE_URL, SERVICE_ROLE_KEY, WORKER_ID, WORKER_VERSION, ENGINE_VERSION
+from .supabase_headers import service_headers
 from .contracts import validate_artifact_spec
 from .errors import PermanentError, TransientError, classify_error
 from .logging import get_logger
@@ -20,7 +21,7 @@ from .utils import sha256_bytes
 
 RPC = SUPABASE_URL + "/rest/v1/rpc"
 STORAGE = SUPABASE_URL + "/storage/v1"
-HEADERS = {"apikey": SERVICE_ROLE_KEY, "Authorization": f"Bearer {SERVICE_ROLE_KEY}"}
+HEADERS = service_headers(SERVICE_ROLE_KEY)
 logger = get_logger()
 HEARTBEAT_SECONDS = 30
 

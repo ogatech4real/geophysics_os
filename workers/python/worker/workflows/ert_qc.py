@@ -68,7 +68,8 @@ def handle_ert_qc(
 
     import requests
     from ..config import SUPABASE_URL, SERVICE_ROLE_KEY
-    headers = {"apikey": SERVICE_ROLE_KEY, "Authorization": f"Bearer {SERVICE_ROLE_KEY}"}
+    from ..supabase_headers import service_headers
+    headers = service_headers(SERVICE_ROLE_KEY)
     response = requests.get(
         f"{SUPABASE_URL}/rest/v1/dataset_input_revisions",
         params={

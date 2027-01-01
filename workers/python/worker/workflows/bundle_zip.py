@@ -57,10 +57,10 @@ def handle_bundle_zip(
     try:
         # Fetch all artifacts for this run
         from ..config import SUPABASE_URL, SERVICE_ROLE_KEY
+        from ..supabase_headers import service_headers
         REST = f"{SUPABASE_URL}/rest/v1"
         HEADERS = {
-            "apikey": SERVICE_ROLE_KEY,
-            "Authorization": f"Bearer {SERVICE_ROLE_KEY}",
+            **service_headers(SERVICE_ROLE_KEY),
             "Content-Type": "application/json",
         }
         

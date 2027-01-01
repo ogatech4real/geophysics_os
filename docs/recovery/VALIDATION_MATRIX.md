@@ -152,3 +152,10 @@ The 54 HIGH OS findings remain blockers (17 unique advisories).
 External staging and public release remain blocked unless and until all
 applicable gates are actually observed and authorized. No capability or
 scientific scope change.
+
+## R10C3.1 candidate gates
+
+- Mandatory tracked-source credential pattern hygiene, no secret-bearing patch; separate owner-led revocation/history response.
+- Provider-neutral runtime contract and exact new staging origin plan; actual hosted credentials not authenticated by offline preflight.
+- Existing seven release jobs plus actual finite image execution, idle/fault exit, bounded/overlapping claims and three verified exports. Required batch evidence checked against source/image and indexed.
+- Existing image and web security gate unchanged. Fresh hosted Supabase, modern key compatibility, scheduled execution, backup/restore and rollback are not yet established. See [transition runbook](R10C31_cloud_transition.md).

@@ -15,3 +15,11 @@
 - `release_preflight.py staging-check`: offline verification of retained
   complete evidence and the exact scanned worker archive, only after
   technical clearance. Does not authorize, publish or deploy anything.
+
+- `release_credentials.py redact-legacy-docs`: local redaction of likely
+  Supabase service-role values from three historical tracked reports. Follow
+  with `git add` of those three paths and `release_credentials.py check`.
+  This neither rotates keys nor rewrites Git history.
+- R10C3.1: see [the fresh Supabase and Cloud Run transition](../docs/recovery/R10C31_cloud_transition.md)
+  for the provider-neutral profile, finite mode, exact image handoff, and
+  security/hosted acceptance prerequisites.

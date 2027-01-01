@@ -8,6 +8,7 @@ from time import monotonic, sleep
 from typing import Callable
 
 import requests
+from .supabase_headers import service_headers
 
 
 class Readiness:
@@ -29,7 +30,7 @@ class Readiness:
 
 def check_dependencies(url: str, key: str) -> bool:
     """Read-only service probes. No keys, response bodies or URLs returned to clients."""
-    headers = {"apikey": key, "Authorization": f"Bearer {key}"}
+    headers = service_headers(key)
     endpoints = (
         "/rest/v1/jobs?select=id&limit=1",
         "/storage/v1/bucket/datasets-input",

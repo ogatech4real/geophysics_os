@@ -527,7 +527,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: r10c3-release-evidence
+          name: r10c31-release-evidence
           path: |
             ${{ runner.temp }}/geophos-release-evidence/*.json
             ${{ runner.temp }}/geophos-release-evidence/*.txt
@@ -542,7 +542,7 @@ jobs:
         if: success() && steps.index.outputs.worker_candidate == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/recovery/release-baseline'
         uses: actions/upload-artifact@v4
         with:
-          name: r10c3-scanned-worker-candidate
+          name: r10c31-scanned-worker-candidate
           path: ${{ runner.temp }}/geophos-release-evidence/worker-image.tar
           if-no-files-found: error
           compression-level: 6

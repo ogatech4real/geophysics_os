@@ -9,12 +9,12 @@ from typing import Optional
 from urllib.parse import quote
 from .security import validate_bucket, normalize_path, validate_path_prefix
 from ..config import SUPABASE_URL, SERVICE_ROLE_KEY
+from ..supabase_headers import service_headers
 
 STORAGE = f"{SUPABASE_URL}/storage/v1"
 
 STORAGE_HEADERS = {
-    "apikey": SERVICE_ROLE_KEY,
-    "Authorization": f"Bearer {SERVICE_ROLE_KEY}",
+    **service_headers(SERVICE_ROLE_KEY),
 }
 
 

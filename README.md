@@ -366,3 +366,5 @@ It bridges physics theory, data engineering, and cloud infrastructure into a sin
 ---
 
 *End of documentation.*
+
+**Current deployment direction:** [R10C3.1 credential containment and cloud transition](docs/recovery/R10C31_cloud_transition.md) supersedes historical Fly.io deployment recipes for new staging. No live deployment is authorized by repository CI.

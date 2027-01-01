@@ -63,10 +63,10 @@ def handle_uq_generic(
     try:
         # Fetch inversion model artifact
         from ..config import SUPABASE_URL, SERVICE_ROLE_KEY
+        from ..supabase_headers import service_headers
         REST = f"{SUPABASE_URL}/rest/v1"
         HEADERS = {
-            "apikey": SERVICE_ROLE_KEY,
-            "Authorization": f"Bearer {SERVICE_ROLE_KEY}",
+            **service_headers(SERVICE_ROLE_KEY),
             "Content-Type": "application/json",
         }
         
