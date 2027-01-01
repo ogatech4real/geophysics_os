@@ -9,6 +9,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { createClient } from "@supabase/supabase-js";
 import { createServerClient } from "@supabase/ssr";
+import { requestWithinProxyQuota } from "./proxy-quota.mjs";
 
 const local = "http://127.0.0.1:54321";
 const qaDir = resolve(process.env.QA_DIR || ".");
@@ -99,15 +100,21 @@ const server = spawn(process.execPath, [
 const exited = once(server, "exit");
 
 async function request(user, path, status, body, method = body === undefined ? "GET" : "POST") {
-  const headers = {};
-  if (user) headers.cookie = user.jar.header();
-  if (body !== undefined) headers["content-type"] = "application/json";
-  const response = await fetch(base + path, {
-    method, headers, redirect: "manual",
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    signal: AbortSignal.timeout(15000),
+  const response = await requestWithinProxyQuota({
+    path, method, expectedStatus: status,
+    send: async () => {
+      const headers = {};
+      if (user) headers.cookie = user.jar.header();
+      if (body !== undefined) headers["content-type"] = "application/json";
+      const result = await fetch(base + path, {
+        method, headers, redirect: "manual",
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        signal: AbortSignal.timeout(15000),
+      });
+      user?.jar.accept(result.headers);
+      return result;
+    },
   });
-  user?.jar.accept(response.headers);
   assert.equal(response.status, status, method + " " + path);
   assert.match(response.headers.get("cache-control") ?? "", /\bno-store\b/i, path + " cache control");
   if (response.headers.get("content-type")?.includes("application/json")) return response.json();
