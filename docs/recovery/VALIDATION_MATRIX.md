@@ -169,9 +169,15 @@ scientific scope change.
 - No hosted deployment, live credential authentication, scheduler SLA, version rollback, backup restoration or field inversion qualification is asserted.
 
 
-## R10C3.3 historical vendor gate (pending new CI)
+## R10C3.3 historical vendor gate (CI #31 accepted; security blocked)
 
 - Require the actual built image source-package inventory; reconcile exact binaries, source names and source versions against independent dpkg and raw scanner records.
 - Review all 17 prior HIGH IDs; compare vendor source-version minima with Debian ordering; retain any ignored/unevaluated installed source as a blocker, even when absent from raw findings. No risk exceptions or removed packages.
 - Retain v4 release index, v3 security disposition and reviewed source hash. Missing, changed or incomplete evidence rejects handoff. CI #30 old schema remains a historical record only.
 - All seven jobs must pass for exact pushed revision. No hosted staging until technical clearance, fresh vendor and remaining-severity review, exact archive and separate owner approval.
+
+## R10C3.4 dependency remediation gate (pending new CI)
+
+- Verify the built final runtime contains `pip==26.3.1` and `requests==2.34.2`, all unchanged scientific pins, no `python3.12-venv`, `python3-pip-whl` or `python3-setuptools-whl` packages, and retains all base OS packages. Builder and final stage share the same upgraded distro base.
+- Retain complete unfiltered scan, dpkg binary/source package evidence and every historical vendor assessment; reported recurrence of any of the eight targeted Python advisories, UNKNOWN, HIGH, CRITICAL, non-zero web audit or an unresolved vendor hold blocks technical clearance.
+- Revalidate all seven jobs, 27 migrations, actual image health/identity and hardening, web/browser integration, capacity, fault recovery, tenant fencing and batch acceptance. Index v5 and disposition v4; no hosted staging or archive retention unless the unwaived technical gate clears.

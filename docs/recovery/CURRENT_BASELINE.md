@@ -1,6 +1,6 @@
 # Current baseline and checkpoint
 
-- Latest accepted functional CI checkpoint: R10C3.2, `aa1635761f707c7c4166adf4ed601db41515cbd5`, CI #30 run 53193938714, all seven jobs passed. Exact evidence artifact 18423297162 and all 18 indexed hashes checked; Ubuntu 24.04.5, Python 3.12.3, 0 HIGH/CRITICAL, 60 MEDIUM, 8 LOW, 0 UNKNOWN. Eight-job capacity in 6.720 s, 12 successful operational and three batch publications. Three historical vendor advisories unresolved; no candidate archive retained. [Independent review and exit sequence](R10C33_vendor_advisory_reconciliation.md).
+- Latest accepted functional CI checkpoint: R10C3.3, `68fb38904cabb3e599892238f9befc3a4b6aebe4`, CI #31 run 53197258683, all seven jobs passed. Artifact 18424693338; 19 indexed, 35 source and 27 migration hashes verified. 0 HIGH/CRITICAL, 60 MEDIUM, 8 LOW, 0 UNKNOWN; 11 historical fixed minima verified, three vendor-confirmed not affected, three vendor holds. No candidate archive retained. Eight-job capacity in 6.693 s; 12 verified operational and three batch publications. [Evidence and remediation](R10C34_dependency_remediation.md).
 
 - Prior functional CI checkpoint: 2f8543928950b5a8f91d61b299b9475477672b11 (recovery/release-baseline), R10C3.1, CI #29 run 53190706595 succeeded (seven jobs). Retained artifact 18421844969 reproduced all 17 indexed file checksums; 54 HIGH OS-package findings (17 unique), zero CRITICAL, no reported fixes; 115 MEDIUM, 72 LOW, 23 UNKNOWN. No HIGH/CRITICAL Python findings. Batch and continuous operational acceptance retained. Security remains blocked.
 - R09C3B2 scientific checkpoint: c167ac41ddc224660b86f687714fc9db9b0c1d84 (recovery/scientific-baseline).
@@ -19,4 +19,6 @@
 
 - R10C3.2 candidate: signed Ubuntu 24.04 LTS public runtime, Python 3.12 isolated venv, actual restricted filesystem/kernel/security qualification in disposable CI, immutable CI #29 comparison including any reclassified prior blockers, and explicit unresolved vendor hold. Runtime and disposable operational evidence accepted by CI #30; security remains blocked. See [qualification runbook](R10C32_runtime_qualification.md). No hosted deployment authorized.
 
-- R10C3.3 candidate: independent source-package and source-version evidence; all 17 historical vendor advisories reconciled, exact fixed minima checked, and ignored/unevaluated cases held. Await new CI evidence. No runtime change or security clearance asserted.
+- R10C3.3 candidate: independent source-package and source-version evidence; all 17 historical vendor advisories reconciled, exact fixed minima checked, and ignored/unevaluated cases held. CI #31 independently accepted this functional and evidence checkpoint; three vendor holds remain. No security clearance asserted.
+
+- R10C3.4 candidate: upgrade pip and Requests, build the virtual environment in an isolated stage without installing build-only wheel packages into the final stage, independently gate all eight targeted Python observations and unclassified findings. Existing historical vendor holds and staging restrictions remain. Await actual CI image qualification.

@@ -238,9 +238,9 @@ class EvidenceTests(unittest.TestCase):
             self.write(self.root / name, "fixture\n")
         self.write(self.root / BASELINE_FILE, (Path(__file__).resolve().parents[2] / BASELINE_FILE).read_text())
         self.write(self.root / VENDOR_REVIEW_FILE, (Path(__file__).resolve().parents[2] / VENDOR_REVIEW_FILE).read_text())
-        pins = "numpy==2.0.1\nscipy==1.14.0\npydantic==2.8.2\n"
+        pins = "numpy==2.0.1\nscipy==1.14.0\npydantic==2.8.2\nrequests==2.34.2\n"
         self.write(self.root / "workers/python/requirements-runtime-py312.lock", pins)
-        self.write(self.root / "engine/kernel/python/requirements.txt", pins)
+        self.write(self.root / "engine/kernel/python/requirements.txt", pins.replace("requests==2.34.2\n", ""))
         self.write(self.root / ".gitignore", ".next/\n")
         self.write(self.root / "fly.toml", FLY)
         self.write(self.root / "deploy/worker-contract.json", (Path(__file__).resolve().parents[2] / "deploy/worker-contract.json").read_text())
@@ -285,7 +285,7 @@ class EvidenceTests(unittest.TestCase):
                                           "VulnerabilityID": "CVE-2026-119373", "InstalledVersion": "1:1.0-2"}]},
                     {"Class": "lang-pkgs", "Type": "python-pkg",
                      "Packages": [{"Name": k, "Version": v} for k, v in
-                                  (("numpy", "2.0.1"), ("scipy", "1.14.0"), ("pydantic", "2.8.2"), ("pip", "25.0.1"))]},
+                                  (("numpy", "2.0.1"), ("scipy", "1.14.0"), ("pydantic", "2.8.2"), ("pip", "26.3.1"), ("requests", "2.34.2"))]},
                 ],
             },
             "web-audit.json": {"auditReportVersion": 2, "vulnerabilities": {},
@@ -312,7 +312,7 @@ class EvidenceTests(unittest.TestCase):
         for name, contents in {
             "base-image-digest.txt": "ubuntu@sha256:" + "b" * 64,
             "worker-os.txt": "Ubuntu 24.04 LTS",
-            "runtime-dependencies.txt": pins.strip() + "\npip==25.0.1",
+            "runtime-dependencies.txt": pins.strip() + "\npip==26.3.1",
             "base-os-packages.tsv": "libsqlite3-0\t1:1.0-1",
             "worker-os-packages.tsv": "libsqlite3-0\t1:1.0-2",
             "worker-os-source-packages.tsv": "libsqlite3-0\t1:1.0-2\tsqlite3\t1:1.0-2",
@@ -446,6 +446,28 @@ class EvidenceTests(unittest.TestCase):
         result = self.check()
         self.assertFalse(result["image_security"]["raw_high_critical_blocked"])
         self.assertTrue(result["image_security"]["public_release_blocked"])
+
+    def test_unclassified_scan_finding_blocks(self):
+        self.clean_scan()
+        raw = json.loads((self.evidence / "image-vulnerabilities.json").read_text())
+        raw["Results"][1]["Vulnerabilities"] = [{"Severity": "UNKNOWN", "PkgName": "requests",
+                                               "InstalledVersion": "2.34.2", "VulnerabilityID": "CVE-2026-999999"}]
+        self.put_json("image-vulnerabilities.json", raw)
+        self.put_json("image-scan-summary.json", summarize(raw, self.values["worker-image-inspect.json"][0], expected_family="ubuntu", expected_version="24.04"))
+        disposition = build_disposition(self.root, self.evidence)
+        self.assertFalse(disposition["security_candidate_clear"])
+        self.assertEqual(disposition["blocking_findings"][0]["blocking_reason"], "unclassified_severity")
+
+    def test_targeted_python_advisory_still_reported_blocks(self):
+        self.clean_scan()
+        raw = json.loads((self.evidence / "image-vulnerabilities.json").read_text())
+        raw["Results"][1]["Vulnerabilities"] = [{"Severity": "LOW", "PkgName": "pip",
+                                               "InstalledVersion": "26.3.1", "VulnerabilityID": "CVE-2026-1703"}]
+        self.put_json("image-vulnerabilities.json", raw)
+        self.put_json("image-scan-summary.json", summarize(raw, self.values["worker-image-inspect.json"][0], expected_family="ubuntu", expected_version="24.04"))
+        disposition = build_disposition(self.root, self.evidence)
+        self.assertFalse(disposition["security_candidate_clear"])
+        self.assertFalse(disposition["runtime_remediation"]["remediation_gate_clear"])
 
     def test_known_vendor_holds_block_without_scanner_finding(self):
         self.clean_scan(unrelated=False)

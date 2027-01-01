@@ -11,7 +11,7 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from release_security import (audit_counts, baseline_findings, debian_version, package_map, normalized,
                               reconcile_inventory, compare_debian_versions, vendor_assessments,
-                              VENDOR_REVIEW_FILE)
+                              VENDOR_REVIEW_FILE, remediation_assessment)
 
 
 class SecurityTests(unittest.TestCase):
@@ -24,11 +24,11 @@ class SecurityTests(unittest.TestCase):
             ], "Vulnerabilities": [{"PkgName": "libsqlite3-0", "InstalledVersion": "1:3.46-2+deb13u1",
                                     "VulnerabilityID": "CVE-2026-119373", "Severity": "HIGH"}]},
             {"Class": "lang-pkgs", "Type": "python-pkg",
-             "Packages": [{"Name": "NumPy", "Version": "2.0.1"}, {"Name": "pip", "Version": "25.0.1"}]},
+             "Packages": [{"Name": "NumPy", "Version": "2.0.1"}, {"Name": "pip", "Version": "26.3.1"}]},
         ]}
         self.base = {"libsqlite3-0": "1:3.46-1", "apt": "3.0.4"}
         self.installed = {"libsqlite3-0": "1:3.46-2+deb13u1", "apt": "3.0.4"}
-        self.frozen = {"numpy": "2.0.1", "pip": "25.0.1"}
+        self.frozen = {"numpy": "2.0.1", "pip": "26.3.1"}
         self.lock = {"numpy": "2.0.1"}
 
     def check(self):
@@ -151,6 +151,19 @@ class SecurityTests(unittest.TestCase):
                 path.write_text(json.dumps({**review, "advisories": entries}))
                 with self.assertRaisesRegex(ValueError, "every historical advisory"):
                     vendor_assessments(root, baseline, {})
+
+    def test_runtime_remediation_rejects_seed_packages_and_pin_drift(self):
+        frozen = {"pip": "26.3.1", "requests": "2.34.2"}
+        clear = remediation_assessment(self.raw, self.installed, frozen)
+        self.assertTrue(clear["remediation_gate_clear"])
+        self.assertEqual(clear["targeted_python_advisory_count"], 8)
+        for pkg in ("python3.12-venv", "python3-pip-whl", "python3-setuptools-whl"):
+            report = remediation_assessment(self.raw, {**self.installed, pkg: "1"}, frozen)
+            self.assertFalse(report["remediation_gate_clear"])
+            self.assertEqual(report["build_only_os_packages_present"], [pkg])
+        for pkg in frozen:
+            with self.assertRaisesRegex(ValueError, "Remediated Python pins"):
+                remediation_assessment(self.raw, self.installed, {**frozen, pkg: "1"})
 
     def test_real_baseline_retains_all_blockers_without_waivers(self):
         b = baseline_findings(Path(__file__).resolve().parents[2])

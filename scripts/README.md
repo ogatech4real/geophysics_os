@@ -23,3 +23,7 @@
 - R10C3.1: see [the fresh Supabase and Cloud Run transition](../docs/recovery/R10C31_cloud_transition.md)
   for the provider-neutral profile, finite mode, exact image handoff, and
   security/hosted acceptance prerequisites.
+
+- R10C3.4: see [dependency remediation and current vendor holds](../docs/recovery/R10C34_dependency_remediation.md).
+  CI retains evidence v5 and disposition v4. The new dependency and
+  build-stage remediation does not release the three unresolved vendor holds.

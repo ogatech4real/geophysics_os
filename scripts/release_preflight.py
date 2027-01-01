@@ -557,7 +557,7 @@ def finalize(root: Path, evidence: Path, env: dict) -> dict:
     batch = validate_batch(load_json(evidence / "batch-readiness.json"), revision, image_id, env,
                            before["worker_configuration"]["resource_profile"])
     return {
-        "schema": "geophysics-os/release-evidence/v4", "source_revision": revision,
+        "schema": "geophysics-os/release-evidence/v5", "source_revision": revision,
         "ci": {"run_id": env["GITHUB_RUN_ID"], "run_attempt": env["GITHUB_RUN_ATTEMPT"],
                "scope": "disposable_release_job_evidence"},
         "worker": {"local_image_id": image_id, "base_digest": base, "registry_digest": None},
@@ -572,6 +572,7 @@ def finalize(root: Path, evidence: Path, env: dict) -> dict:
                                  "worker_archive_sha256": disposition["worker_archive_sha256"],
                                  "vendor_review_sha256": disposition["vendor_review_sha256"],
                                  "vendor_hold_count": len(disposition["vendor_holds"]),
+                                 "runtime_remediation_clear": disposition["runtime_remediation"]["remediation_gate_clear"],
                                  "risk_exceptions_applied": 0},
 
         "evidence_sha256": {name: sha256(evidence / name) for name in EVIDENCE_FILES},
@@ -584,7 +585,7 @@ def staging_check(root: Path, evidence: Path, archive: Path) -> dict:
     """Offline integrity/eligibility check only; never authorize hosted actions."""
     repository = preflight(root, {}, "repository")
     index = load_json(evidence / "release-evidence.json")
-    require(index["schema"] == "geophysics-os/release-evidence/v4"
+    require(index["schema"] == "geophysics-os/release-evidence/v5"
             and index["source_revision"] == repository["source_revision"]
             and index["scientific_scope"] == "ert_qc_only"
             and index["field_inversion_qualified"] is False
@@ -618,6 +619,7 @@ def staging_check(root: Path, evidence: Path, archive: Path) -> dict:
                 "worker_archive_sha256": disposition["worker_archive_sha256"],
                 "vendor_review_sha256": disposition["vendor_review_sha256"],
                 "vendor_hold_count": len(disposition["vendor_holds"]),
+                "runtime_remediation_clear": disposition["runtime_remediation"]["remediation_gate_clear"],
                 "risk_exceptions_applied": 0},
             "Retained security disposition was changed")
     require(disposition["security_candidate_clear"] is True
@@ -657,11 +659,12 @@ def staging_check(root: Path, evidence: Path, archive: Path) -> dict:
                            run_env, repository["worker_configuration"]["resource_profile"])
     require(index["batch_readiness"] == batch, "Retained batch evidence is inconsistent")
     require(sha256(archive) == disposition["worker_archive_sha256"], "Worker archive does not match tested bytes")
-    return {"schema": "geophysics-os/staging-input-review/v4", "source_revision": repository["source_revision"],
+    return {"schema": "geophysics-os/staging-input-review/v5", "source_revision": repository["source_revision"],
             "ci": index["ci"], "worker_image_id": disposition["worker_image_id"],
             "worker_archive_sha256": disposition["worker_archive_sha256"], "technical_security_gate_clear": True,
             "disposable_operational_evidence_valid": True, "disposable_batch_evidence_valid": True, "complete_workflow_status_verified": False,
             "registry_digest": None, "hosted_web_artifact_qualified": False,
+            "residual_severity_review_required": bool(disposition["image_severity_counts"]["MEDIUM"] or disposition["image_severity_counts"]["LOW"]),
             "hosted_staging_qualified": False, "version_rollback_tested": False, "database_restore_tested": False,
             "external_staging_authorized": False, "deployment_authorized": False}
 

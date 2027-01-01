@@ -1,4 +1,4 @@
-"""R10C3.3: reconcile a complete scan with the installed packages and release evidence.
+"""R10C3.4: reconcile a complete scan with the installed packages and release evidence.
 
 This tool cannot waive findings, publish an image, authorize staging or deploy.
 The old baseline is a comparison snapshot, not an allowlist.
@@ -27,6 +27,12 @@ BASELINE_ARTIFACT_SHA = "31be2c1598f40f7edadf26f1fc79297139539b365e3895dab7e5b66
 RUNTIME_PROFILE = "ubuntu24-candidate"
 BASE_REPOSITORY = re.compile(r"(?:docker\.io/(?:library/)?)?ubuntu@sha256:[0-9a-f]{64}")
 VENDOR_REVIEW_FILE = "docs/recovery/R10C32_ubuntu_vendor_review.json"
+BUILD_ONLY_OS_PACKAGES = frozenset({"python3.12-venv", "python3-pip-whl", "python3-setuptools-whl"})
+REMEDIATED_PYTHON = {
+    "pip": ("26.3.1", frozenset({"CVE-2025-8869", "CVE-2026-13346", "CVE-2026-3219",
+                                "CVE-2026-6357", "CVE-2026-8643", "CVE-2026-1703"})),
+    "requests": ("2.34.2", frozenset({"CVE-2024-47081", "CVE-2026-25645"})),
+}
 AUDIT_LEVELS = ("info", "low", "moderate", "high", "critical")
 
 
@@ -294,15 +300,42 @@ def vendor_assessments(root, baseline, sources):
     return assessments
 
 
-def prior_observations(raw, prior_ids):
+def prior_observations(raw, prior_ids, *, include_unknown=False):
     """Keep every historical blocker reported by the new vendor, even at lower severity."""
     return [
         {"class": group["Class"], "id": f["VulnerabilityID"], "package": f["PkgName"],
          "installed": f["InstalledVersion"], "fixed": f.get("FixedVersion") or None,
          "status": f.get("Status"), "severity": f["Severity"]}
         for group in raw["Results"] for f in group.get("Vulnerabilities") or []
-        if f["VulnerabilityID"] in prior_ids
+        if f["VulnerabilityID"] in prior_ids or (include_unknown and f["Severity"] == "UNKNOWN")
     ]
+
+
+def remediation_assessment(raw, installed, frozen):
+    """Prove build-only package absence and check targeted advisory observations.
+
+    Do not infer a fix merely from scanner omission; require the reviewed
+    replacement versions and independently reconciled installed inventory.
+    """
+    require(all(frozen.get(pkg) == version for pkg, (version, _) in REMEDIATED_PYTHON.items()),
+            "Remediated Python pins differ from reviewed versions")
+    seed_present = sorted(BUILD_ONLY_OS_PACKAGES & installed.keys())
+    known = []
+    for group in raw["Results"]:
+        for f in group.get("Vulnerabilities") or []:
+            if group["Class"] == "lang-pkgs":
+                pkg = normalized(f["PkgName"])
+                if pkg in REMEDIATED_PYTHON and f["VulnerabilityID"] in REMEDIATED_PYTHON[pkg][1]:
+                    known.append({"package": pkg, "id": f["VulnerabilityID"],
+                                  "severity": f["Severity"]})
+    return {
+        "verified_python_versions": {pkg: version for pkg, (version, _) in REMEDIATED_PYTHON.items()},
+        "targeted_python_advisory_count": sum(len(ids) for _, ids in REMEDIATED_PYTHON.values()),
+        "targeted_python_advisories_still_reported": sorted(known, key=lambda f: (f["package"], f["id"])),
+        "build_only_os_packages_present": seed_present,
+        "build_only_os_packages_absent": sorted(BUILD_ONLY_OS_PACKAGES - set(seed_present)),
+        "remediation_gate_clear": not seed_present and not known,
+    }
 
 
 def build_disposition(root, evidence):
@@ -328,7 +361,7 @@ def build_disposition(root, evidence):
     locked = package_map((root / "workers/python/requirements-runtime-py312.lock").read_text().splitlines(), "==", normalized)
     engine = package_map((root / "engine/kernel/python/requirements.txt").read_text().splitlines(), "==", normalized)
     require(all(locked.get(k) == v for k, v in engine.items()), "Engine and worker pins differ")
-    require(frozen == {**locked, "pip": "25.0.1"}, "Python runtime differs from exact lock and packaging tool")
+    require(frozen == {**locked, "pip": "26.3.1"}, "Python runtime differs from exact lock and packaging tool")
     sources, inventories = reconcile_inventory(raw, base, installed, frozen, locked, os_family="ubuntu")
     audit = audit_counts(read_json(evidence / "web-audit.json"))
     archive_sha = (evidence / "worker-image-archive.sha256").read_text().strip()
@@ -341,15 +374,20 @@ def build_disposition(root, evidence):
         (evidence / "worker-os-source-packages.tsv").read_text().splitlines(), installed, sources, raw)
     assessments = vendor_assessments(root, baseline, independent_sources)
     holds = [a for a in assessments if a["result"].startswith("blocked_")]
+    remediation = remediation_assessment(raw, installed, frozen)
     current = {}
-    for finding in summary["blocking_findings"] + [f for f in observed if f["severity"] not in ("HIGH", "CRITICAL")]:
+    # Preserve historical HIGH observations regardless of severity and do not
+    # permit previously unclassified findings to pass a technical gate.
+    additional = prior_observations(raw, prior_ids, include_unknown=True)
+    for finding in summary["blocking_findings"] + [f for f in additional if f["severity"] not in ("HIGH", "CRITICAL")]:
         key = finding_key(finding)
         require(key not in current, "Duplicate blocking finding")
         entry = dict(finding)
         entry["comparison"] = "persistent" if key in before else "newly_reported"
         entry["historical_advisory"] = finding["id"] in prior_ids
-        entry["blocking_reason"] = ("historical_high_advisory" if finding["severity"] not in ("HIGH", "CRITICAL")
-                                    else "high_or_critical")
+        entry["blocking_reason"] = ("high_or_critical" if finding["severity"] in ("HIGH", "CRITICAL")
+                                    else "historical_high_advisory" if finding["id"] in prior_ids
+                                    else "unclassified_severity")
         entry["disposition"] = "upgrade_and_rescan_required" if finding["fixed"] else "blocked_no_scanner_reported_fix"
         if finding["class"] == "os-pkgs":
             entry["source_package"] = sources[finding["package"]]
@@ -357,9 +395,9 @@ def build_disposition(root, evidence):
                 entry["vendor_tracker"] = "https://ubuntu.com/security/" + finding["id"]
         current[key] = entry
 
-    clear = not current and not holds and audit["total"] == 0
+    clear = not current and not holds and audit["total"] == 0 and remediation["remediation_gate_clear"]
     return {
-        "schema": "geophysics-os/security-disposition/v3", "source_revision": revision,
+        "schema": "geophysics-os/security-disposition/v4", "source_revision": revision,
         "worker_image_id": image["Id"], "worker_archive_sha256": archive_sha,
         "runtime_profile": RUNTIME_PROFILE, "runtime_qualification": runtime,
         "raw_scan_sha256": sha256(evidence / "image-vulnerabilities.json"),
@@ -377,6 +415,7 @@ def build_disposition(root, evidence):
         "vendor_review_sha256": sha256(root / VENDOR_REVIEW_FILE),
         "historical_vendor_assessments": assessments,
         "vendor_holds": holds,
+        "runtime_remediation": remediation,
         "persistent_blocking_findings": len(current.keys() & before.keys()),
         "new_blocking_findings": len(current.keys() - before.keys()),
         "baseline_findings_not_reported": [before[k] for k in sorted(before.keys() - current.keys())],
@@ -402,7 +441,7 @@ def main(argv=None):
                           ("blocking_findings", "baseline_findings_not_reported", "inventory_reconciliation", "historical_advisory_observations", "historical_vendor_assessments")}, indent=2))
         return 1 if args.require_clearance and not disposition["security_candidate_clear"] else 0
     except (ValueError, OSError, KeyError, TypeError, AttributeError):
-        print("R10C3.3 security contract rejected: incomplete, malformed or inconsistent evidence", file=sys.stderr)
+        print("R10C3.4 security contract rejected: incomplete, malformed or inconsistent evidence", file=sys.stderr)
         return 1
 
 
