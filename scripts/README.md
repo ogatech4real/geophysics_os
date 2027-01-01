@@ -28,3 +28,5 @@
 - R10C3.4.1: see [CI #32 diagnosis and build-only pip correction](../docs/recovery/R10C341_build_only_pip.md).
   CI retains evidence v5 and disposition v4. The new dependency and
   build-stage remediation does not release the three unresolved vendor holds.
+
+- R10C3.5: isolated [public vendor-package probe](../docs/recovery/R10C35_vendor_probe.md). It cannot clear the canonical worker or authorize deployment.

@@ -176,9 +176,15 @@ scientific scope change.
 - Retain v4 release index, v3 security disposition and reviewed source hash. Missing, changed or incomplete evidence rejects handoff. CI #30 old schema remains a historical record only.
 - All seven jobs must pass for exact pushed revision. No hosted staging until technical clearance, fresh vendor and remaining-severity review, exact archive and separate owner approval.
 
-## R10C3.4.1 dependency remediation gate (pending new CI)
+## R10C3.4.1 dependency remediation gate (CI #33 accepted; vendor holds remain)
 
 - CI #32 failed the previous complete inventory contract; do not treat its partial evidence as release acceptance.
 - Install pip only in the separate build environment, use it to check the application dependency graph, and copy only the application venv. The final image must contain the exact application lock (43 distributions), Requests 2.34.2 and unchanged scientific pins; pip, setuptools and wheel must not be present as installed or importable tools. Do not install the three Ubuntu venv/seed packages in the final stage; retain all base OS packages.
 - Independent final-runtime metadata, lock and complete Trivy package inventory must agree exactly. Reject duplicate names, missing/extra packages and targeted recurrence; retain all raw findings, dpkg binary/source evidence, eleven targeted Python observations, UNKNOWN, HIGH/CRITICAL and all historical vendor holds. Non-zero web audit blocks clearance.
 - Revalidate all seven jobs, 27 migrations, actual image health/identity and hardening, web/browser integration, capacity, fault recovery, tenant fencing and batch acceptance. Index v5 and disposition v4; no hosted staging or archive retention unless the unwaived technical gate clears.
+
+## R10C3.5 separate public vendor probe (pending CI)
+
+- Keep canonical Ubuntu worker, runtime locks, migration, scanner and authorization code unchanged.
+- Pull publicly, resolve exact Wolfi base digest, install signed official packages, retain complete base and probe APK metadata and image/archive identity. Check every target-origin member against its reviewed upstream fixed minimum, actual Python 3.12 SQLite linkage, full unfiltered scan and historical advisory recurrence. Reject missing, duplicate, mismatched or incomplete OS inventory; UNKNOWN/HIGH/CRITICAL or historical recurrence blocks the isolated probe.
+- The probe has no application code, Supabase, provider credentials, image publication, or staging authority. Record the vendor seed-wheel dependency and other findings; separately qualify a final worker only after reviewing all 17 historical advisories and ensuring no build-tool leakage. A passing probe is package evidence only.

@@ -1,0 +1,38 @@
+# R10C3.5 — public vendor package prequalification
+
+## Accepted CI #33, no deployment authorization
+
+Revision `c971c161d2b3493f6a2fd4281a2a8ed9fc303728`; run 53201963620, seven jobs successful; artifact 18427256688, ZIP SHA-256 `7a6fd5806a2510932a70e9249789831ae272b1ddecce91ba4f5c037c713210f3`. All 19 indexed file hashes, 37 tracked-source hashes and 27 migration hashes independently verified; security disposition rebuilt exactly from raw evidence. Image ID `sha256:9211e2a82e32b3ce897f4740e0722cae54ff5f69ee8fc2ad0a4fe305b7a4d51c`. 43/43 installed/scanned Python packages, 105 OS packages, all 92 base retained. 0 critical, high or unknown; 38 medium and five low observations. Pillow 13.0.0 CVE-2026-137940 is the one Python medium observation, no fix reported by CI. All eleven targeted Python advisories not reported; web audit zero. Twelve operational and three batch verified jobs; eight-job capacity 8.309 seconds with two workers. Historical vendor dispositions: eleven fixed minima verified, three not affected, three holds. No retained image archive. No field inversion, hosted staging, public release, security clearance or deployment authorized.
+
+## Current vendor research (1 January 2027)
+
+| Advisory | Noble status and CI #33 source | Upstream fixed minimum | Wolfi recipe version |
+|---|---|---|---|
+| CVE-2026-159452 | sqlite3 3.45.1-1ubuntu2.15, needs evaluation | 3.55.0 | 3.55.0 |
+| CVE-2026-54369 | acl 2.3.2-1build1.1, upstream API changes considered too intrusive to backport | 2.4.0 | 2.4.0 |
+| CVE-2026-78410 | util-linux 2.39.3-9ubuntu6.7, backport declined | 2.42.3 | 2.42.4 |
+
+Vendor references: https://ubuntu.com/security/CVE-2026-159452, https://ubuntu.com/security/CVE-2026-54369, https://ubuntu.com/security/CVE-2026-78410.
+Independent fixed upstream release evidence: https://security-tracker.debian.org/tracker/CVE-2026-159452, https://security-tracker.debian.org/tracker/CVE-2026-54369, https://security-tracker.debian.org/tracker/CVE-2026-78410. Debian stable still lacks all three requisite fixes; Debian testing/unstable is not an accepted production base.
+
+Public Wolfi recipes directly retrieved from wolfi-dev/os (Git blob IDs):
+- sqlite.yaml: 0db5bc68df76b21a71508ac1ac0ef2029b4715f6, packages sqlite-libs.
+- acl.yaml: b3869bfc3281e6a5b409aea8b9bf6d2ed0b8ebec, package libacl1.
+- util-linux.yaml: f6fdc7eef1f87a9919a6eaf1b70fed58e31f0959, package libmount.
+- python-3.12.yaml: 11f8bb36c52d1fa645ba44380a2dae57c768f08b, Python 3.12.16 git maintenance version; python-3.12-base requires py3-pip-wheel.
+- py3-pip.yaml: 47c9aafdb846932cb0cb02597ba601576b35ac4e, pip 26.3.1 with vendor modifications.
+- Base documentation: https://images.chainguard.dev/directory/image/wolfi-base/overview.
+
+A published source recipe is not proof of a signed package being available or installed, or of the complete scan result. Wolfi is a promising candidate but not a qualified worker. The wheel seed dependency is an explicit design concern given CI #32; do not silently remove system files or declare it harmless. An upstream-version probe is not a complete Wolfi vendor review.
+
+## Isolated execution
+
+On the next push the separate **GeophysicsOS R10C3.5 public vendor probe** workflow downloads the digest-resolved public Wolfi base, installs the three target libraries and Python 3.12 via the base's signed repositories, and records complete APK inventory, origin/version, linked Python SQLite version, raw Trivy scan and exact image/archive identity. It does not copy or execute application code, provision Supabase, use secrets, publish an image, or modify the canonical release workflow. The three deliberately installed probe libraries are not a proposed worker dependency list.
+
+Retain and inspect `r10c35-public-vendor-probe` even if the isolated job fails:
+- Every target-origin binary must meet the corrected upstream version and no target advisory may be reported, irrespective of severity.
+- Independently reconcile every OS package and source version against the unfiltered scan. Any historical recurrence, UNKNOWN, HIGH or CRITICAL blocks the probe.
+- The seed package, all residual raw findings, and remaining 14 historical advisory dispositions are review inputs, not waivers.
+- A passing probe provides evidence for the three target versions only. It does not imply security clearance. If the package versions fail, scan coverage fails, or seed-wheel provenance cannot be resolved, do not change the canonical worker.
+
+If the package screen passes, select a seed-free maintained Python 3.12 runtime strategy, review all 17 historical IDs against the actual alternative distribution, requalify the full exact pip-free application lock, hardening, disposable migration, UI, operational fault/capacity and batch tests on one candidate image, and retain the exact archive only when the complete canonical security gate clears. No provider credentials or hosted migration before authorization. A fresh signed vendor fix on Ubuntu would instead be simpler if it becomes available.

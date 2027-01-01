@@ -1,0 +1,73 @@
+name: GeophysicsOS R10C3.5 public vendor probe
+
+on:
+  push:
+    branches:
+      - recovery/release-baseline
+    paths:
+      - '.github/workflows/r10c35-vendor-probe.yml'
+      - 'deploy/vendor-probe/**'
+      - 'scripts/release_vendor_probe.py'
+      - 'scripts/tests/test_release_vendor_probe.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  public-vendor-probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      EVIDENCE: ${{ runner.temp }}/geophos-vendor-probe
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify probe contract
+        run: python -m unittest discover -s scripts/tests -p test_release_vendor_probe.py
+      - name: Resolve public base and build signed-package probe
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$EVIDENCE"
+          tag=cgr.dev/chainguard/wolfi-base:latest
+          docker pull --platform linux/amd64 "$tag"
+          base="$(docker image inspect "$tag" --format '{{index .RepoDigests 0}}')"
+          test -n "$base"
+          printf '%s\n' "$base" > "$EVIDENCE/base-image-digest.txt"
+          docker run --rm --network none --entrypoint sh "$base" -c 'if test -r /lib/apk/db/installed; then cat /lib/apk/db/installed; else cat /usr/lib/apk/db/installed; fi' > "$EVIDENCE/base-apk-installed.txt"
+          image="geophos-vendor-probe:$GITHUB_SHA"
+          mkdir -p "$RUNNER_TEMP/geophos-vendor-empty"
+          docker build --pull --no-cache --platform linux/amd64 --build-arg "PROBE_BASE=$base" --build-arg "SOURCE_REVISION=$GITHUB_SHA" --file - -t "$image" "$RUNNER_TEMP/geophos-vendor-empty" < deploy/vendor-probe/Dockerfile
+          docker image inspect "$image" > "$EVIDENCE/probe-image-inspect.json"
+          docker run --rm --network none --entrypoint sh "$image" -c 'if test -r /lib/apk/db/installed; then cat /lib/apk/db/installed; else cat /usr/lib/apk/db/installed; fi' > "$EVIDENCE/probe-apk-installed.txt"
+          docker run --rm --network none --entrypoint cat "$image" /etc/os-release > "$EVIDENCE/probe-os-release.txt"
+          docker run --rm --network none --entrypoint cat "$image" /etc/apk/repositories > "$EVIDENCE/probe-repositories.txt"
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges=true --user 10001:10001 --entrypoint python3.12 "$image" -I -c 'import json,sqlite3,ssl,sys; print(json.dumps({"python":list(sys.version_info[:3]),"sqlite":sqlite3.sqlite_version,"openssl":ssl.OPENSSL_VERSION}))' > "$EVIDENCE/probe-python.json"
+          docker save -o "$EVIDENCE/probe-image.tar" "$image"
+          sha256sum "$EVIDENCE/probe-image.tar" | cut -d ' ' -f 1 > "$EVIDENCE/probe-image-archive.sha256"
+      - name: Scan the complete probe image without filtering
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm --platform linux/amd64 -v "$EVIDENCE:/scan" \
+            ghcr.io/aquasecurity/trivy:0.69.3@sha256:7228e304ae0f610a1fad937baa463598cadac0c2ac4027cc68f3a8b997115689 \
+            image --input /scan/probe-image.tar --scanners vuln --pkg-types os,library --list-all-pkgs --format json --output /scan/probe-vulnerabilities.json --exit-code 0 --timeout 10m
+          test "$(sha256sum "$EVIDENCE/probe-image.tar" | cut -d ' ' -f 1)" = "$(cat "$EVIDENCE/probe-image-archive.sha256")"
+      - name: Reconcile all probe packages and record exact vendor-version evidence
+        run: python scripts/release_vendor_probe.py "$EVIDENCE" --revision "$GITHUB_SHA"
+      - name: Retain probe evidence even on failure (never retain the image)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: r10c35-public-vendor-probe
+          path: |
+            ${{ runner.temp }}/geophos-vendor-probe/*.json
+            ${{ runner.temp }}/geophos-vendor-probe/*.txt
+            ${{ runner.temp }}/geophos-vendor-probe/*.sha256
+          if-no-files-found: warn
+          retention-days: 14
