@@ -4,7 +4,7 @@
 [CI 53127361576](https://github.com/ogatech4real/geophysics_os/actions/runs/53127361576).
 All seven R10B jobs passed; 222 worker tests, 28 web contract tests,
 real browser QC and verified ZIP export, including failure and isolation.
-R10C1 is a candidate until all seven release jobs pass at its new commit.
+R10C1.1 was accepted in all seven release jobs at 5f930a1 (CI #26). R10C2 extends its evidence index; see [operational readiness](R10C2_operational_readiness.md).
 It makes no new scientific admission or deployment claim.
 
 ## Repository and configuration
@@ -118,9 +118,10 @@ acceptance record belong in R10C3 after security clearance.
 4. Review R10A3/R10B security findings again against this image. HIGH or
    CRITICAL findings remain release-blocking; no external staging, tags,
    real credential use, production migration or registry publication.
-5. Only after actual CI evidence, update the accepted checkpoint to
-   R10C1. R10C2 is the next bounded package: disposable service outage,
-   resource limits, workload performance, restart and rollback rehearsal.
+5. R10C1.1 is accepted on the exact CI #26 revision. R10C2 is the
+   next candidate, with one bounded operational package covering worker-path
+   dependency outages, resource limits, workload performance, restart and
+   same-image configuration rollback.
    R10C3 is security disposition and isolated hosted staging, contingent
    on clearance and authorization. Independent measured-data inversion
    qualification remains a separate workstream.

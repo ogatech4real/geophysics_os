@@ -278,7 +278,7 @@ jobs:
             engine/kernel/python/requirements.txt
             workers/python/requirements-runtime-py312.lock
 
-      - name: Validate R10C1 release configuration and evidence contracts
+      - name: Validate R10C2 release configuration and evidence contracts
         run: python -m unittest discover -s scripts/tests -p test_release_preflight.py
 
       - name: Check clean repository and deployment configuration before service startup
@@ -492,11 +492,12 @@ jobs:
         working-directory: apps/web/nextjs-app
         run: npx --no-install playwright install --with-deps chromium
 
-      - name: Live Auth, tenant, raw Storage and ERT QC workbench integration
+      - name: Live Auth, tenant, raw Storage, ERT workbench and operational acceptance
         working-directory: apps/web/nextjs-app
         env:
           GEO_R09B_QA: '1'
           GEO_R10B_BROWSER_QA: '1'
+          GEO_R10C2_QA: '1'
           WORKER_ID: r09b-ci
           WORKER_VERSION: ${{ github.sha }}
           ENGINE_VERSION: ${{ github.sha }}
@@ -509,16 +510,23 @@ jobs:
           set -euo pipefail
           SUPABASE_URL="$NEXT_PUBLIC_SUPABASE_URL" python scripts/release_preflight.py finalize --evidence "$RELEASE_EVIDENCE"
 
-      - name: Retain release image identity, dependencies and security findings
+      - name: Retain release image, operational evidence and security findings
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: r10c1-release-evidence
+          name: r10c2-release-evidence
           path: |
             ${{ runner.temp }}/geophos-release-evidence/*.json
             ${{ runner.temp }}/geophos-release-evidence/*.txt
           if-no-files-found: ignore
           retention-days: 30
+
+      - name: Remove R10C2 fixture containers
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker ps -aq --filter label=geophos.qa=r10c2 | xargs -r docker rm -f
 
       - name: Stop disposable stack
         if: always()

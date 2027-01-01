@@ -39,6 +39,10 @@ path = "/ready"
 method = "GET"
 [deploy]
 strategy = "rolling"
+[[vm]]
+cpu_kind = "shared"
+cpus = 1
+memory_mb = 512
 """
 
 
@@ -77,7 +81,7 @@ class ConfigurationTests(unittest.TestCase):
                       "https://fixture-project.supabase.co:443", "https://fixture-project.supabase.co?x=1"):
             with self.subTest(value=value), self.assertRaises(ContractError):
                 validate_environment({**env, "SUPABASE_URL": value, "NEXT_PUBLIC_SUPABASE_URL": value}, "hosted-plan")
-        for qa_flag in ("GEO_R09A_QA", "GEO_R09B_QA", "GEO_R10B_BROWSER_QA"):
+        for qa_flag in ("GEO_R09A_QA", "GEO_R09B_QA", "GEO_R10B_BROWSER_QA", "GEO_R10C2_QA"):
             with self.subTest(qa_flag=qa_flag), self.assertRaises(ContractError):
                 validate_environment({**env, qa_flag: "1"}, "hosted-plan")
 
@@ -131,6 +135,7 @@ class ConfigurationTests(unittest.TestCase):
             ("env", {"HEALTH_PORT": "8080", "SUPABASE_SERVICE_ROLE_KEY": "fixture"}),
             ("processes", {"app": "echo bad"}),
             ("services", []),
+            ("vm", [{"cpu_kind": "shared", "cpus": 2, "memory_mb": 512}]),
         ]
         for key, value in mutations:
             with self.subTest(key=key), self.assertRaises(ContractError):
@@ -141,6 +146,60 @@ class ConfigurationTests(unittest.TestCase):
             bad["services"][0][key] = value
             with self.subTest(key=key), self.assertRaises(ContractError):
                 validate_fly(bad)
+
+
+def operational_fixture(revision, image):
+    def uid(n):
+        return f"00000000-0000-4000-8000-{n:012x}"
+
+    def wid(n):
+        return "r10c2-" + uid(n)
+
+    def metrics(n):
+        return {"worker_id": wid(n), "memory_limit_bytes": 512 * 1024 * 1024,
+                "memory_peak_bytes": 120 * 1024 * 1024, "oom_kill": 0,
+                "cpu_usage_usec": 1000000, "cpu_max": "100000 100000", "elapsed_ms": 45000}
+
+    def run(n, tenant, worker, rows=5, attempt=1, fmt="csv"):
+        return {"run_id": uid(n), "job_id": uid(n+100), "tenant": uid(tenant),
+                "worker_id": wid(worker), "format": fmt, "rows": rows, "bytes": 128,
+                "attempt": attempt, "queue_ms": 2, "run_ms": 12000,
+                "raw_sha256": "a" * 64, "manifest_sha256": f"{n:064x}",
+                "verified_files": 6 if fmt == "csv" else 3}
+
+    runs = [run(i+1, 1000+i//4, 1010+i%2, (5,500,5000,8)[i%4],
+                fmt="ert-observation-package/v1" if i%4 == 3 else "csv") for i in range(8)]
+    transition = {"health": 200, "not_ready": 503, "recovered_ready": 200,
+                  "observed_failure_ms": 15000, "recovery_ms": 5000, "rejected_requests": 5}
+    return {
+        "schema": "geophysics-os/operational-readiness/v1", "source_revision": revision,
+        "worker_image_id": image, "ci_run_id": "123", "ci_run_attempt": "1",
+        "scope": "disposable_only", "scientific_scope": "ert_qc_only",
+        "deployment_authorized": False, "status": "passed",
+        "profile": {"memory_bytes": 512*1024*1024, "cpu_count": 1},
+        "capacity": {"jobs": 8, "tenants": 2, "simultaneous_claims": 2, "wall_ms": 20000,
+                     "workers": [metrics(1010), metrics(1011)], "runs": runs},
+        "dependencies": {"worker": metrics(1010),
+                         "database": {**transition, "queued_attempts_during_fault": 0,
+                                      "rejected_claims": 2, "run": run(9,1002,1010)},
+                         "storage": {**transition, "retry_observed": True, "rejected_input_downloads": 4,
+                                     "run": run(10,1002,1010,500,2),
+                                     "exhaustion": {"run_id": uid(11), "job_id": uid(111),
+                                                    "attempts": 3, "status": "failed",
+                                                    "revision_count": 0, "artifact_count": 0,
+                                                    "export_status": 409, "elapsed_ms": 45000}}},
+        "interruption": {"signal": "KILL", "exit_code": 137, "interrupted_worker_id": wid(1012),
+                         "claim_attempt": 1, "uncommitted_publications": 0,
+                         "lease_deadline_accelerated": True, "real_backoff_observed": True,
+                         "stale_renewal_rejected": True, "stale_publication_rejected": True,
+                         "recovery_ms": 20000, "run": run(12,1002,1013,attempt=2)},
+        "rollback": {"kind": "same_image_direct_route_single_replica", "replicas": 1,
+                     "previous_manifest_sha256": runs[0]["manifest_sha256"],
+                     "retained_manifest_sha256": runs[0]["manifest_sha256"],
+                     "version_rollback_tested": False, "database_restore_tested": False,
+                     "worker": metrics(1013), "run": run(13,1000,1013)},
+    }
+
 
 
 class EvidenceTests(unittest.TestCase):
@@ -168,6 +227,7 @@ class EvidenceTests(unittest.TestCase):
         self.image = "sha256:" + "a" * 64
         self.values = {
             "release-preflight.json": self.before,
+            "operational-readiness.json": operational_fixture(self.revision, self.image),
             "worker-image-inspect.json": [{
                 "Id": self.image, "Os": "linux", "Architecture": "amd64",
                 "Config": {"User": "10001:10001", "Cmd": ["python", "-m", "worker.main"],
@@ -237,6 +297,9 @@ class EvidenceTests(unittest.TestCase):
         self.assertFalse(result["deployment_authorized"])
         self.assertFalse(result["field_inversion_qualified"])
         self.assertEqual(set(result["evidence_sha256"]), set(EVIDENCE_FILES))
+        self.assertEqual(result["operational_readiness"]["verified_successful_jobs"], 12)
+        self.assertFalse(result["operational_readiness"]["version_rollback_tested"])
+        self.assertFalse(result["operational_readiness"]["database_restore_tested"])
         for value in (ANON, SERVICE, LOCAL):
             self.assertNotIn(value, json.dumps(result))
 
@@ -294,6 +357,56 @@ class EvidenceTests(unittest.TestCase):
                        {"severity_counts": {"UNKNOWN": 0, "LOW": 0, "MEDIUM": 0, "HIGH": 2, "CRITICAL": 0}}):
             with self.subTest(keys=list(change)):
                 self.put_json(name, {**self.values[name], **change})
+                with self.assertRaises(ContractError):
+                    self.check()
+
+    def test_operational_evidence_is_mandatory(self):
+        (self.evidence / "operational-readiness.json").unlink()
+        with self.assertRaises(ContractError):
+            self.check()
+
+    def test_operational_identity_and_scope_rejected(self):
+        original = self.values["operational-readiness.json"]
+        for change in ({"source_revision": "b"*40}, {"worker_image_id": "sha256:"+"b"*64},
+                       {"ci_run_attempt": "2"}, {"ci_run_id": "124"}, {"status": "failed"},
+                       {"scope": "hosted"}, {"deployment_authorized": True},
+                       {"profile": {"memory_bytes": 1024, "cpu_count": 1}}):
+            with self.subTest(change=list(change)):
+                self.put_json("operational-readiness.json", {**original, **change})
+                with self.assertRaises(ContractError):
+                    self.check()
+
+    def test_operational_capacity_and_integrity_rejected(self):
+        original = self.values["operational-readiness.json"]
+        for path, value in (
+            (("capacity", "simultaneous_claims"), 1),
+            (("capacity", "wall_ms"), 360001),
+            (("capacity", "workers", 0, "memory_peak_bytes"), 512*1024*1024),
+            (("capacity", "workers", 1, "oom_kill"), 1),
+            (("capacity", "workers", 0, "cpu_max"), "200000 100000"),
+            (("capacity", "runs", 0, "verified_files"), 5),
+            (("capacity", "runs", 0, "rows"), 6),
+            (("capacity", "runs", 1, "job_id"), original["capacity"]["runs"][0]["job_id"]),
+            (("capacity", "runs", 1, "manifest_sha256"), "missing"),
+            (("dependencies", "database", "queued_attempts_during_fault"), 1),
+            (("dependencies", "database", "not_ready"), 200),
+            (("dependencies", "storage", "run", "attempt"), 1),
+            (("dependencies", "storage", "exhaustion", "attempts"), 2),
+            (("dependencies", "storage", "exhaustion", "artifact_count"), 1),
+            (("interruption", "stale_publication_rejected"), False),
+            (("interruption", "run", "attempt"), 1),
+            (("interruption", "lease_deadline_accelerated"), False),
+            (("rollback", "retained_manifest_sha256"), "d"*64),
+            (("rollback", "version_rollback_tested"), True),
+            (("rollback", "database_restore_tested"), True),
+        ):
+            with self.subTest(path=path):
+                bad = copy.deepcopy(original)
+                parent = bad
+                for key in path[:-1]:
+                    parent = parent[key]
+                parent[path[-1]] = value
+                self.put_json("operational-readiness.json", bad)
                 with self.assertRaises(ContractError):
                     self.check()
 

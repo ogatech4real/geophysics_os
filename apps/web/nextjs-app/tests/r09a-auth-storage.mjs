@@ -261,6 +261,10 @@ try {
       const {verifyBrowserWorkbench} = await import("./r10b-browser-workbench.mjs");
       await verifyBrowserWorkbench({base,user:browserUser,other:b,project:browserProject,request});
     }
+    if (process.env.GEO_R10C2_QA === "1") {
+      const {verifyOperationalReadiness} = await import("./r10c2-operational.mjs");
+      await verifyOperationalReadiness({makeUser,request,ok,admin});
+    }
   }
 } finally {
   if (server.exitCode === null && server.signalCode === null) server.kill();

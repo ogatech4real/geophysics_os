@@ -1,4 +1,4 @@
-"""Offline R10C1 configuration check and CI evidence index.
+"""Offline release configuration check and R10C2 CI evidence index.
 
 This program does not contact services, deploy, read secret files or grant
 release clearance. Configuration checks are structural, not authentication.
@@ -35,6 +35,12 @@ SOURCE_FILES = (
     "apps/web/nextjs-app/package-lock.json",
     "apps/web/nextjs-app/next.config.mjs",
     "scripts/release_preflight.py",
+    "apps/web/nextjs-app/tests/r09a-auth-storage.mjs",
+    "apps/web/nextjs-app/tests/r10c2-worker-proxy.mjs",
+    "apps/web/nextjs-app/tests/r10c2-operational.mjs",
+    "apps/web/nextjs-app/tests/r10c2-operational.test.mjs",
+    "workers/python/tests/fixtures/syscal_sample.csv",
+    "apps/web/nextjs-app/public/examples/ert-observation-package-v1.json",
 )
 EVIDENCE_FILES = (
     "release-preflight.json",
@@ -47,6 +53,7 @@ EVIDENCE_FILES = (
     "image-scan-summary.json",
     "migration-versions.txt",
     "web-build-id.txt",
+    "operational-readiness.json",
 )
 
 
@@ -113,7 +120,10 @@ def validate_fly(config: dict) -> dict:
             "Readiness must use /ready, not liveness")
     require(config.get("deploy", {}).get("strategy") == "rolling",
             "Unexpected worker deployment strategy")
-    return {"dockerfile": config["build"]["dockerfile"], "build_context": ".",
+    require(config.get("vm") == [{"cpu_kind": "shared", "cpus": 1, "memory_mb": 512}],
+            "Worker VM profile differs from operational acceptance")
+    return {"resource_profile": {"memory_bytes": 512 * 1024 * 1024, "cpu_count": 1},
+            "dockerfile": config["build"]["dockerfile"], "build_context": ".",
             "health_port": 8080, "readiness_path": "/ready", "scale_to_zero": False}
 
 
@@ -171,7 +181,7 @@ def validate_environment(env: dict, mode: str) -> dict:
     else:
         require(mode == "hosted-plan" and bool(HOSTED_ORIGIN.fullmatch(web))
                 and not any(env.get(name) for name in
-                            ("GEO_R09A_QA", "GEO_R09B_QA", "GEO_R10B_BROWSER_QA")),
+                            ("GEO_R09A_QA", "GEO_R09B_QA", "GEO_R10B_BROWSER_QA", "GEO_R10C2_QA")),
                 "Hosted planning needs an HTTPS Supabase origin with all QA modes disabled")
     anon = env.get("NEXT_PUBLIC_SUPABASE_ANON_KEY", "")
     service = env.get("SUPABASE_SERVICE_ROLE_KEY", "")
@@ -213,6 +223,131 @@ def load_json(path: Path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def validate_operational(report: dict, revision: str, image_id: str, env: dict, profile: dict) -> dict:
+    """Reject incomplete, contradictory or foreign disposable operational evidence."""
+    require(report["schema"] == "geophysics-os/operational-readiness/v1"
+            and report["source_revision"] == revision and report["worker_image_id"] == image_id
+            and report["ci_run_id"] == env["GITHUB_RUN_ID"]
+            and report["ci_run_attempt"] == env["GITHUB_RUN_ATTEMPT"]
+            and report["scope"] == "disposable_only" and report["scientific_scope"] == "ert_qc_only"
+            and report["deployment_authorized"] is False and report["status"] == "passed"
+            and report["profile"] == profile,
+            "Operational evidence identity, profile or scope mismatch")
+    cap = profile["memory_bytes"]
+    uuid = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+    digest = re.compile(r"[0-9a-f]{64}")
+    all_runs: set[str] = set()
+    all_jobs: set[str] = set()
+
+    def number(n, minimum=0, maximum=None):
+        return type(n) is int and n >= minimum and (maximum is None or n <= maximum)
+
+    def identity(run_id, job_id):
+        require(bool(uuid.fullmatch(run_id) and uuid.fullmatch(job_id))
+                and run_id not in all_runs and job_id not in all_jobs,
+                "Duplicate or invalid operational run/job identity")
+        all_runs.add(run_id)
+        all_jobs.add(job_id)
+
+    def worker_id(value):
+        return isinstance(value, str) and value.startswith("r10c2-") and bool(uuid.fullmatch(value[6:]))
+
+    def resources(w):
+        require(worker_id(w["worker_id"]) and w["memory_limit_bytes"] == cap
+                and number(w["memory_peak_bytes"], 1, cap - 1) and w["oom_kill"] == 0
+                and number(w["cpu_usage_usec"], 1) and number(w["elapsed_ms"], 1),
+                "Worker resource accounting exceeds or omits the candidate profile")
+        cpu = w["cpu_max"].split()
+        require(len(cpu) == 2 and cpu[0].isdigit() and cpu[1].isdigit()
+                and int(cpu[0]) == int(cpu[1]) > 0, "Worker CPU quota is not one CPU")
+        return w["worker_id"]
+
+    def run(r, attempt, expected_worker=None):
+        identity(r["run_id"], r["job_id"])
+        require(bool(uuid.fullmatch(r["tenant"])) and worker_id(r["worker_id"])
+                and (expected_worker is None or r["worker_id"] == expected_worker)
+                and type(r["attempt"]) is int and r["attempt"] == attempt
+                and number(r["rows"], 1) and number(r["bytes"], 1, 20 * 1024 * 1024)
+                and number(r["queue_ms"]) and number(r["run_ms"])
+                and bool(digest.fullmatch(r["raw_sha256"]) and digest.fullmatch(r["manifest_sha256"]))
+                and ((r["format"] == "csv" and r["verified_files"] == 6)
+                     or (r["format"] == "ert-observation-package/v1" and r["verified_files"] == 3)),
+                "Incomplete or invalid verified operational publication")
+
+    capacity = report["capacity"]
+    require(capacity["jobs"] == 8 and capacity["tenants"] == 2 and capacity["simultaneous_claims"] == 2
+            and number(capacity["wall_ms"], 1, 360000)
+            and len(capacity["workers"]) == 2 and len(capacity["runs"]) == 8,
+            "Incomplete bounded capacity acceptance")
+    workers = {resources(w) for w in capacity["workers"]}
+    require(len(workers) == 2, "Capacity requires two distinct workers")
+    tenants: dict[str, list] = {}
+    for r in capacity["runs"]:
+        run(r, 1)
+        tenants.setdefault(r["tenant"], []).append(r)
+    require({r["worker_id"] for r in capacity["runs"]} == workers and len(tenants) == 2,
+            "Capacity requires both workers and both tenants")
+    for rows in tenants.values():
+        require(len(rows) == 4 and sorted(r["rows"] for r in rows if r["format"] == "csv") == [5, 500, 5000]
+                and sum(r["format"] == "ert-observation-package/v1" for r in rows) == 1,
+                "Capacity fixture mix does not match the bounded acceptance profile")
+
+    dependencies = report["dependencies"]
+    active = resources(dependencies["worker"])
+    require(active in workers, "Dependency recovery did not use a surviving capacity worker")
+    for kind in ("database", "storage"):
+        drill = dependencies[kind]
+        require(drill["health"] == 200 and drill["not_ready"] == 503 and drill["recovered_ready"] == 200
+                and number(drill["observed_failure_ms"], 1, 180000)
+                and number(drill["recovery_ms"], 1, 90000)
+                and number(drill["rejected_requests"], 1),
+                "Dependency outage/readiness recovery was not observed")
+        run(drill["run"], 1 if kind == "database" else 2, active)
+    require(dependencies["database"]["queued_attempts_during_fault"] == 0
+            and number(dependencies["database"]["rejected_claims"], 1)
+            and dependencies["storage"]["retry_observed"] is True
+            and number(dependencies["storage"]["rejected_input_downloads"], 4),
+            "Dependency drill lacks real claim or storage retry evidence")
+    exhausted = dependencies["storage"]["exhaustion"]
+    identity(exhausted["run_id"], exhausted["job_id"])
+    require(exhausted["attempts"] == 3 and exhausted["status"] == "failed"
+            and exhausted["revision_count"] == 0 and exhausted["artifact_count"] == 0
+            and exhausted["export_status"] == 409 and number(exhausted["elapsed_ms"], 25000, 200000),
+            "Persistent fault did not exhaust the bounded retry budget cleanly")
+
+    interrupted = report["interruption"]
+    old = interrupted["interrupted_worker_id"]
+    require(worker_id(old) and old not in workers and interrupted["signal"] == "KILL"
+            and interrupted["exit_code"] == 137 and interrupted["claim_attempt"] == 1
+            and interrupted["uncommitted_publications"] == 0
+            and interrupted["lease_deadline_accelerated"] is True
+            and interrupted["real_backoff_observed"] is True
+            and interrupted["stale_renewal_rejected"] is True and interrupted["stale_publication_rejected"] is True
+            and number(interrupted["recovery_ms"], 1, 360000),
+            "Worker interruption or fenced lease recovery not proven")
+    run(interrupted["run"], 2)
+    replacement = interrupted["run"]["worker_id"]
+    require(replacement not in workers | {old}, "Interrupted worker was not replaced")
+    rollback = report["rollback"]
+    require(rollback["kind"] == "same_image_direct_route_single_replica" and rollback["replicas"] == 1
+            and rollback["previous_manifest_sha256"] == capacity["runs"][0]["manifest_sha256"]
+            and rollback["retained_manifest_sha256"] == rollback["previous_manifest_sha256"]
+            and rollback["version_rollback_tested"] is False and rollback["database_restore_tested"] is False
+            and resources(rollback["worker"]) == replacement,
+            "Operational rollback evidence is incomplete or overclaims scope")
+    run(rollback["run"], 1, replacement)
+    return {"status": "passed", "capacity_jobs": 8, "failed_retry_exhaustion_jobs": 1,
+            "verified_successful_jobs": len(all_runs) - 1, "capacity_workers": 2,
+            "capacity_wall_ms": capacity["wall_ms"],
+            "capacity_jobs_per_minute": round(8 * 60000 / capacity["wall_ms"], 2),
+            "capacity_max_queue_ms": max(r["queue_ms"] for r in capacity["runs"]),
+            "capacity_max_run_ms": max(r["run_ms"] for r in capacity["runs"]),
+            "capacity_peak_memory_bytes": max(w["memory_peak_bytes"] for w in capacity["workers"]),
+            "resource_profile": profile, "lease_deadline_accelerated": True,
+            "version_rollback_tested": False, "database_restore_tested": False}
+
+
+
 def finalize(root: Path, evidence: Path, env: dict) -> dict:
     """Index evidence only after the disposable integration step succeeded."""
     revision = checkout_revision(root, env.get("GITHUB_SHA", ""))
@@ -227,6 +362,8 @@ def finalize(root: Path, evidence: Path, env: dict) -> dict:
             and before["deployment_authorized"] is False, "Preflight is not the current disposable candidate")
     require(before["source_files"] == {name: sha256(root / name) for name in SOURCE_FILES},
             "Release source files changed after preflight")
+    require(before["worker_configuration"] == validate_fly(tomllib.loads((root / "fly.toml").read_text(encoding="utf-8"))),
+            "Worker configuration evidence differs from source")
     paths = git(root, "ls-files", "-z").rstrip("\0").split("\0")
     require(before["migrations"] == migration_index(root, paths), "Migration sources changed after preflight")
     versions = (evidence / "migration-versions.txt").read_text().splitlines()
@@ -273,6 +410,8 @@ def finalize(root: Path, evidence: Path, env: dict) -> dict:
             "Production web build identity changed during integration")
     require(all((evidence / name).is_file() and (evidence / name).stat().st_size > 0
                 for name in EVIDENCE_FILES), "Incomplete release evidence")
+    operational = validate_operational(load_json(evidence / "operational-readiness.json"),
+                                       revision, image_id, env, before["worker_configuration"]["resource_profile"])
     return {
         "schema": "geophysics-os/release-evidence/v1", "source_revision": revision,
         "ci": {"run_id": env["GITHUB_RUN_ID"], "run_attempt": env["GITHUB_RUN_ATTEMPT"],
@@ -281,6 +420,7 @@ def finalize(root: Path, evidence: Path, env: dict) -> dict:
         "web": {"build_id": build_id, "artifact_deployed": False},
         "database": {"migration_versions": versions, "disposable_only": True},
         "image_security": {"severity_counts": counts, "public_release_blocked": blocked},
+        "operational_readiness": operational,
         "evidence_sha256": {name: sha256(evidence / name) for name in EVIDENCE_FILES},
         "scientific_scope": "ert_qc_only", "field_inversion_qualified": False,
         "external_staging_authorized": False, "deployment_authorized": False,

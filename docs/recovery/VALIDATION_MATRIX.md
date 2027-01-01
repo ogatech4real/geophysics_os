@@ -9,7 +9,7 @@
 | Web | npm ci (no fallback), typecheck, lint, contract tests, production build and runtime dependency audit |
 | Public capability | SQL direct rejection and authenticated/anonymous HTTP checks for unsupported method, format, workflow, AI and legacy ZIP |
 | R10B workbench and export | Real Chromium uploads, queue status, built-image QC success/failure, signed file verification, ZIP hash inspection, cross-tenant denial, immutable historical revision; R10B CI accepted |
-| R10C1 release contract | Offline repository/environment checks, unit regressions, exact migration ledger and source hashes, built-image and runtime identity, web build ID and scan evidence; candidate pending CI |
+| R10C1 release contract | Offline repository/environment checks, unit regressions, exact migration ledger and source hashes, built-image and runtime identity, web build ID and scan evidence; accepted at 5f930a1 (CI #26) |
 | Runtime identity | Non-root image, base digest, commit-based worker/engine version, pinned packages and pip check |
 | Availability and runtime queue | Real worker main loop consumes first successful and attempt-2 retry/reclaimed lease fixtures; outage gives live but not ready |
 | Image security | Full scan JSON, exact built-image identity, OS/Python inventory and counts by class/package. HIGH/CRITICAL findings block version tags. Review findings even if candidate passes. |
@@ -113,5 +113,21 @@ into the disposable project and checks source cleanliness after preparation.
 The original strict preflight is unchanged; no cache is globally ignored
 or deleted and no runtime or numerical gate is relaxed. CI remains pinned
 to Python 3.12 regardless of the developer's local interpreter.
-R10C1 acceptance remains pending a successful complete release run including
-the final evidence index.
+R10C1.1 subsequently passed all seven release jobs at 5f930a1
+([CI #26](https://github.com/ogatech4real/geophysics_os/actions/runs/53136911740));
+the final evidence index was retained. Security findings remain blocking.
+
+## R10C2 candidate acceptance (not yet accepted)
+
+| Gate | Required observed evidence |
+|---|---|
+| Capacity / integrity | Eight queued jobs, two authenticated tenants and distinct simultaneous worker claims; CSV 5/500/5,000 rows per tenant plus native example; exact artifact download hashes and tenant denial |
+| Resource constraints | Two actual candidate containers, 512 MiB and one CPU each, cgroup peak memory below cap, zero OOM, CPU and queue/run/batch timing |
+| Dependency failure | Separate DB and Storage-path 503 faults, liveness 200 and readiness 503 then 200; queued claim preserved, actual storage retry succeeds and persistent outage exhausts three attempts without publication |
+| Worker interruption | Real SIGKILL after claimed lease, fixture-only deadline acceleration, actual requeue/backoff, attempt-two publication and stale fence rejection |
+| Operational rollback | Same image with one replica and original route; preserved historical manifest/file hashes and fresh successful run; no cross-version or database restore claim |
+| Evidence | All seven canonical Release CI jobs; validated operational report and exact checksummed R10C2 release index |
+| Exclusions | No production or hosted test, 20 MiB/max-scale/soak claim, full lease-duration timing, cross-version rollback, backup restore, inversion or security clearance |
+
+See [R10C2 operational readiness](R10C2_operational_readiness.md) for
+fault boundaries, retry budgets, measurement scope and staging prerequisites.
