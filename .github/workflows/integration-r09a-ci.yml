@@ -437,8 +437,7 @@ jobs:
           docker run --rm --entrypoint dpkg-query "$image" -W -f='${db:Status-Abbrev}\t${Package}\t${Version}\n' | awk -F '\t' 'substr($1,2,1)=="i" {print $2 "\t" $3}' | LC_ALL=C sort > "$evidence/worker-os-packages.tsv"
           docker run --rm --entrypoint dpkg-query "$image" -W -f='${db:Status-Abbrev}\t${Package}\t${Version}\t${source:Package}\t${source:Version}\n' | awk -F '\t' 'substr($1,2,1)=="i" {print $2 "\t" $3 "\t" $4 "\t" $5}' | LC_ALL=C sort > "$evidence/worker-os-source-packages.tsv"
           docker run --rm "$image" python -c 'import platform; info=platform.freedesktop_os_release(); assert info["ID"]=="ubuntu" and info["VERSION_ID"]=="24.04" and platform.machine()=="x86_64"; print(info["PRETTY_NAME"])' > "$evidence/worker-os.txt"
-          docker run --rm "$image" python -m pip check
-          docker run --rm "$image" python -m pip freeze --all > "$evidence/runtime-dependencies.txt"
+          docker run --rm "$image" python /app/runtime_inventory.py /app/requirements-runtime.lock > "$evidence/runtime-dependencies.txt"
           docker run --rm "$image" python -c 'import os,sys,numpy,scipy,pydantic; assert sys.version_info[:2]==(3,12) and os.getuid()==10001; assert (numpy.__version__,scipy.__version__,pydantic.__version__)==("2.0.1","1.14.0","2.8.2")'
           docker run --rm -e SUPABASE_URL=http://127.0.0.1:9 -e SUPABASE_SERVICE_ROLE_KEY=local-test-only \
             -e "EXPECTED_SOURCE_REVISION=$GITHUB_SHA" -e WORKER_VERSION=override -e ENGINE_VERSION=override "$image" \
@@ -531,7 +530,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: r10c34-release-evidence
+          name: r10c341-release-evidence
           path: |
             ${{ runner.temp }}/geophos-release-evidence/*.json
             ${{ runner.temp }}/geophos-release-evidence/*.txt
@@ -546,7 +545,7 @@ jobs:
         if: success() && steps.index.outputs.worker_candidate == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/recovery/release-baseline'
         uses: actions/upload-artifact@v4
         with:
-          name: r10c34-scanned-worker-candidate
+          name: r10c341-scanned-worker-candidate
           path: ${{ runner.temp }}/geophos-release-evidence/worker-image.tar
           if-no-files-found: error
           compression-level: 6

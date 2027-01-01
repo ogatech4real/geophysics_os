@@ -176,8 +176,9 @@ scientific scope change.
 - Retain v4 release index, v3 security disposition and reviewed source hash. Missing, changed or incomplete evidence rejects handoff. CI #30 old schema remains a historical record only.
 - All seven jobs must pass for exact pushed revision. No hosted staging until technical clearance, fresh vendor and remaining-severity review, exact archive and separate owner approval.
 
-## R10C3.4 dependency remediation gate (pending new CI)
+## R10C3.4.1 dependency remediation gate (pending new CI)
 
-- Verify the built final runtime contains `pip==26.3.1` and `requests==2.34.2`, all unchanged scientific pins, no `python3.12-venv`, `python3-pip-whl` or `python3-setuptools-whl` packages, and retains all base OS packages. Builder and final stage share the same upgraded distro base.
-- Retain complete unfiltered scan, dpkg binary/source package evidence and every historical vendor assessment; reported recurrence of any of the eight targeted Python advisories, UNKNOWN, HIGH, CRITICAL, non-zero web audit or an unresolved vendor hold blocks technical clearance.
+- CI #32 failed the previous complete inventory contract; do not treat its partial evidence as release acceptance.
+- Install pip only in the separate build environment, use it to check the application dependency graph, and copy only the application venv. The final image must contain the exact application lock (43 distributions), Requests 2.34.2 and unchanged scientific pins; pip, setuptools and wheel must not be present as installed or importable tools. Do not install the three Ubuntu venv/seed packages in the final stage; retain all base OS packages.
+- Independent final-runtime metadata, lock and complete Trivy package inventory must agree exactly. Reject duplicate names, missing/extra packages and targeted recurrence; retain all raw findings, dpkg binary/source evidence, eleven targeted Python observations, UNKNOWN, HIGH/CRITICAL and all historical vendor holds. Non-zero web audit blocks clearance.
 - Revalidate all seven jobs, 27 migrations, actual image health/identity and hardening, web/browser integration, capacity, fault recovery, tenant fencing and batch acceptance. Index v5 and disposition v4; no hosted staging or archive retention unless the unwaived technical gate clears.

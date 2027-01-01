@@ -17,13 +17,15 @@ RUN apt-get -o APT::Update::Error-Mode=any update \
     && python_version="$(dpkg-query -W -f='${Version}' python3.12)" \
     && DEBIAN_FRONTEND=noninteractive apt-get -y --no-install-recommends install "python3.12-venv=$python_version" \
     && apt-get check \
-    && python3.12 -m venv /opt/geophos-venv
+    && python3.12 -m venv /opt/geophos-build-venv \
+    && python3.12 -m venv --without-pip /opt/geophos-venv
 WORKDIR /app
 COPY workers/python/requirements-runtime-py312.lock /app/requirements-runtime.lock
 COPY engine/kernel/python/requirements.txt /app/engine-requirements.txt
-RUN /opt/geophos-venv/bin/python -m pip install --no-cache-dir --only-binary=:all: pip==26.3.1 \
-    && /opt/geophos-venv/bin/python -m pip install --no-cache-dir --only-binary=:all: -r requirements-runtime.lock -r engine-requirements.txt \
-    && /opt/geophos-venv/bin/python -m pip check
+# Installer and its vendored code remain exclusively in the builder.
+RUN /opt/geophos-build-venv/bin/python -m pip install --no-cache-dir --only-binary=:all: pip==26.3.1 \
+    && /opt/geophos-build-venv/bin/python -m pip --python /opt/geophos-venv/bin/python install --no-cache-dir --only-binary=:all: -r requirements-runtime.lock -r engine-requirements.txt \
+    && /opt/geophos-build-venv/bin/python -m pip --python /opt/geophos-venv/bin/python check
 
 FROM runtime-base AS worker
 ARG PYTHON_BASE
@@ -33,8 +35,9 @@ WORKDIR /app
 COPY --from=dependency-builder /opt/geophos-venv /opt/geophos-venv
 COPY workers/python/requirements-runtime-py312.lock /app/requirements-runtime.lock
 COPY engine/kernel/python/requirements.txt /app/engine-requirements.txt
+COPY workers/python/runtime_inventory.py /app/runtime_inventory.py
 RUN python -c 'import re,sys; assert re.fullmatch("[0-9a-f]{40}",sys.argv[1]), "Supply the exact source commit"' "$SOURCE_REVISION" \
-    && python -m pip check \
+    && python /app/runtime_inventory.py /app/requirements-runtime.lock \
     && printf '%s\n' "$SOURCE_REVISION" > /app/release-revision.txt \
     && groupadd --system --gid 10001 geophos \
     && useradd --system --uid 10001 --gid 10001 --create-home geophos

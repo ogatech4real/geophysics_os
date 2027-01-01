@@ -24,12 +24,12 @@ class SecurityTests(unittest.TestCase):
             ], "Vulnerabilities": [{"PkgName": "libsqlite3-0", "InstalledVersion": "1:3.46-2+deb13u1",
                                     "VulnerabilityID": "CVE-2026-119373", "Severity": "HIGH"}]},
             {"Class": "lang-pkgs", "Type": "python-pkg",
-             "Packages": [{"Name": "NumPy", "Version": "2.0.1"}, {"Name": "pip", "Version": "26.3.1"}]},
+             "Packages": [{"Name": "NumPy", "Version": "2.0.1"}, {"Name": "requests", "Version": "2.34.2"}]},
         ]}
         self.base = {"libsqlite3-0": "1:3.46-1", "apt": "3.0.4"}
         self.installed = {"libsqlite3-0": "1:3.46-2+deb13u1", "apt": "3.0.4"}
-        self.frozen = {"numpy": "2.0.1", "pip": "26.3.1"}
-        self.lock = {"numpy": "2.0.1"}
+        self.frozen = {"numpy": "2.0.1", "requests": "2.34.2"}
+        self.lock = dict(self.frozen)
 
     def check(self):
         return reconcile_inventory(self.raw, self.base, self.installed, self.frozen, self.lock)
@@ -73,6 +73,24 @@ class SecurityTests(unittest.TestCase):
         self.lock["numpy"] = "wrong"
         with self.assertRaisesRegex(ValueError, "exact Python pins"):
             self.check()
+
+    def test_bundled_duplicate_or_extra_scanned_package_rejected(self):
+        original = copy.deepcopy(self.raw)
+        for name, version in (("requests", "2.33.0"), ("Requests", "2.34.2"), ("vendored-component", "1")):
+            self.raw = copy.deepcopy(original)
+            self.raw["Results"][1]["Packages"].append({"Name": name, "Version": version, "AnalyzedBy": "sbom"})
+            with self.assertRaises(ValueError):
+                self.check()
+
+    def test_build_tools_rejected_even_when_all_inventories_agree(self):
+        for name in ("pip", "setuptools", "wheel"):
+            with self.subTest(name=name):
+                self.frozen[name] = self.lock[name] = "1"
+                self.raw["Results"][1]["Packages"].append({"Name": name, "Version": "1"})
+                with self.assertRaisesRegex(ValueError, "Build-only Python"):
+                    self.check()
+                del self.frozen[name], self.lock[name]
+                self.raw["Results"][1]["Packages"].pop()
 
     def test_package_map_rejects_duplicate_or_vague_pins(self):
         self.assertEqual(package_map(["Some_Pkg==1"], "==", normalized), {"some-pkg": "1"})
@@ -153,10 +171,11 @@ class SecurityTests(unittest.TestCase):
                     vendor_assessments(root, baseline, {})
 
     def test_runtime_remediation_rejects_seed_packages_and_pin_drift(self):
-        frozen = {"pip": "26.3.1", "requests": "2.34.2"}
+        frozen = {"requests": "2.34.2"}
         clear = remediation_assessment(self.raw, self.installed, frozen)
         self.assertTrue(clear["remediation_gate_clear"])
-        self.assertEqual(clear["targeted_python_advisory_count"], 8)
+        self.assertEqual(clear["targeted_python_advisory_count"], 11)
+        self.assertEqual(clear["build_only_python_packages_absent"], ["pip", "setuptools", "wheel"])
         for pkg in ("python3.12-venv", "python3-pip-whl", "python3-setuptools-whl"):
             report = remediation_assessment(self.raw, {**self.installed, pkg: "1"}, frozen)
             self.assertFalse(report["remediation_gate_clear"])

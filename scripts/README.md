@@ -24,6 +24,7 @@
   for the provider-neutral profile, finite mode, exact image handoff, and
   security/hosted acceptance prerequisites.
 
-- R10C3.4: see [dependency remediation and current vendor holds](../docs/recovery/R10C34_dependency_remediation.md).
+- R10C3.4: see [historical dependency remediation](../docs/recovery/R10C34_dependency_remediation.md).
+- R10C3.4.1: see [CI #32 diagnosis and build-only pip correction](../docs/recovery/R10C341_build_only_pip.md).
   CI retains evidence v5 and disposition v4. The new dependency and
   build-stage remediation does not release the three unresolved vendor holds.

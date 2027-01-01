@@ -51,6 +51,8 @@ SOURCE_FILES = (
     "docs/recovery/R10C31_security_baseline.json",
     "docs/recovery/R10C32_ubuntu_vendor_review.json",
     "workers/python/runtime_qualification.py",
+    "workers/python/runtime_inventory.py",
+    "scripts/tests/test_release_runtime_inventory.py",
     "apps/web/nextjs-app/tests/r09a-auth-storage.mjs",
     "apps/web/nextjs-app/tests/r09b-ert-workflow.mjs",
     "apps/web/nextjs-app/tests/r10b-browser-workbench.mjs",

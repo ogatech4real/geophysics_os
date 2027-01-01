@@ -1,5 +1,7 @@
 # R10C3.4 — dependency remediation and outstanding vendor holds
 
+Historical candidate: CI #32 failed complete inventory reconciliation. The installer design is superseded by [R10C3.4.1](R10C341_build_only_pip.md); vendor holds remain.
+
 ## Accepted CI #31 evidence, 1 January 2027
 
 Source: `68fb38904cabb3e599892238f9befc3a4b6aebe4`, tree

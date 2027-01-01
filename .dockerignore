@@ -3,6 +3,7 @@
 !workers/python/
 !workers/python/Dockerfile
 !workers/python/runtime_qualification.py
+!workers/python/runtime_inventory.py
 !workers/python/requirements-runtime-py312.lock
 !workers/python/worker/
 !workers/python/worker/**

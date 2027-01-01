@@ -1,4 +1,4 @@
-"""R10C3.4: reconcile a complete scan with the installed packages and release evidence.
+"""R10C3.4.1: reconcile a complete scan with the installed packages and release evidence.
 
 This tool cannot waive findings, publish an image, authorize staging or deploy.
 The old baseline is a comparison snapshot, not an allowlist.
@@ -28,17 +28,23 @@ RUNTIME_PROFILE = "ubuntu24-candidate"
 BASE_REPOSITORY = re.compile(r"(?:docker\.io/(?:library/)?)?ubuntu@sha256:[0-9a-f]{64}")
 VENDOR_REVIEW_FILE = "docs/recovery/R10C32_ubuntu_vendor_review.json"
 BUILD_ONLY_OS_PACKAGES = frozenset({"python3.12-venv", "python3-pip-whl", "python3-setuptools-whl"})
+BUILD_ONLY_PYTHON_PACKAGES = frozenset({"pip", "setuptools", "wheel"})
 REMEDIATED_PYTHON = {
-    "pip": ("26.3.1", frozenset({"CVE-2025-8869", "CVE-2026-13346", "CVE-2026-3219",
+    "pip": (None, frozenset({"CVE-2025-8869", "CVE-2026-13346", "CVE-2026-3219",
                                 "CVE-2026-6357", "CVE-2026-8643", "CVE-2026-1703"})),
+    "setuptools": (None, frozenset({"CVE-2025-47273", "CVE-2026-59890", "GHSA-xmj3-9gf7-h52w"})),
     "requests": ("2.34.2", frozenset({"CVE-2024-47081", "CVE-2026-25645"})),
 }
 AUDIT_LEVELS = ("info", "low", "moderate", "high", "critical")
 
 
+class SecurityContractError(ValueError):
+    """A rejected contract with a fixed, non-secret diagnostic."""
+
+
 def require(condition, message):
     if not condition:
-        raise ValueError(message)
+        raise SecurityContractError(message)
 
 
 def read_json(path):
@@ -106,9 +112,11 @@ def reconcile_inventory(raw, base, installed, frozen, locked, os_family="debian"
                     "Finding does not match scanned installed package")
     require(os_pkgs == installed, "OS scan inventory differs from dpkg installed inventory")
     require(base.keys() <= installed.keys(), "An installed base OS package was removed")
-    require(all(frozen.get(k) == v for k, v in locked.items()), "Worker runtime differs from exact Python pins")
+    require(not (BUILD_ONLY_PYTHON_PACKAGES & (frozen.keys() | locked.keys() | python_pkgs.keys())),
+            "Build-only Python package present in runtime lock or inventory")
+    require(frozen == locked, "Worker runtime differs from exact Python pins")
     require(python_pkgs == frozen,
-            "Python scan inventory differs from complete installed runtime (including packaging tools)")
+            "Python scan inventory differs from complete installed runtime")
     return source_pkgs, {"base_os_packages": len(base), "worker_os_packages": len(installed),
                          "python_runtime_packages": len(frozen), "scanned_python_packages": len(python_pkgs),
                          "changed_os_packages": [{"package": k, "before": base.get(k), "after": v}
@@ -319,6 +327,7 @@ def remediation_assessment(raw, installed, frozen):
     """
     require(all(frozen.get(pkg) == version for pkg, (version, _) in REMEDIATED_PYTHON.items()),
             "Remediated Python pins differ from reviewed versions")
+    require(not (BUILD_ONLY_PYTHON_PACKAGES & frozen.keys()), "Build-only Python package present in runtime")
     seed_present = sorted(BUILD_ONLY_OS_PACKAGES & installed.keys())
     known = []
     for group in raw["Results"]:
@@ -329,7 +338,8 @@ def remediation_assessment(raw, installed, frozen):
                     known.append({"package": pkg, "id": f["VulnerabilityID"],
                                   "severity": f["Severity"]})
     return {
-        "verified_python_versions": {pkg: version for pkg, (version, _) in REMEDIATED_PYTHON.items()},
+        "verified_python_versions": {pkg: version for pkg, (version, _) in REMEDIATED_PYTHON.items() if version is not None},
+        "build_only_python_packages_absent": sorted(BUILD_ONLY_PYTHON_PACKAGES),
         "targeted_python_advisory_count": sum(len(ids) for _, ids in REMEDIATED_PYTHON.values()),
         "targeted_python_advisories_still_reported": sorted(known, key=lambda f: (f["package"], f["id"])),
         "build_only_os_packages_present": seed_present,
@@ -361,7 +371,7 @@ def build_disposition(root, evidence):
     locked = package_map((root / "workers/python/requirements-runtime-py312.lock").read_text().splitlines(), "==", normalized)
     engine = package_map((root / "engine/kernel/python/requirements.txt").read_text().splitlines(), "==", normalized)
     require(all(locked.get(k) == v for k, v in engine.items()), "Engine and worker pins differ")
-    require(frozen == {**locked, "pip": "26.3.1"}, "Python runtime differs from exact lock and packaging tool")
+    require(frozen == locked, "Python runtime differs from exact lock")
     sources, inventories = reconcile_inventory(raw, base, installed, frozen, locked, os_family="ubuntu")
     audit = audit_counts(read_json(evidence / "web-audit.json"))
     archive_sha = (evidence / "worker-image-archive.sha256").read_text().strip()
@@ -440,8 +450,11 @@ def main(argv=None):
         print(json.dumps({k: v for k, v in disposition.items() if k not in
                           ("blocking_findings", "baseline_findings_not_reported", "inventory_reconciliation", "historical_advisory_observations", "historical_vendor_assessments")}, indent=2))
         return 1 if args.require_clearance and not disposition["security_candidate_clear"] else 0
+    except SecurityContractError as error:
+        print(f"R10C3.4.1 security contract rejected: {error}", file=sys.stderr)
+        return 1
     except (ValueError, OSError, KeyError, TypeError, AttributeError):
-        print("R10C3.4 security contract rejected: incomplete, malformed or inconsistent evidence", file=sys.stderr)
+        print("R10C3.4.1 security contract rejected: incomplete, malformed or inconsistent evidence", file=sys.stderr)
         return 1
 
 

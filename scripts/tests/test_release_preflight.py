@@ -285,7 +285,7 @@ class EvidenceTests(unittest.TestCase):
                                           "VulnerabilityID": "CVE-2026-119373", "InstalledVersion": "1:1.0-2"}]},
                     {"Class": "lang-pkgs", "Type": "python-pkg",
                      "Packages": [{"Name": k, "Version": v} for k, v in
-                                  (("numpy", "2.0.1"), ("scipy", "1.14.0"), ("pydantic", "2.8.2"), ("pip", "26.3.1"), ("requests", "2.34.2"))]},
+                                  (("numpy", "2.0.1"), ("scipy", "1.14.0"), ("pydantic", "2.8.2"), ("requests", "2.34.2"))]},
                 ],
             },
             "web-audit.json": {"auditReportVersion": 2, "vulnerabilities": {},
@@ -312,7 +312,7 @@ class EvidenceTests(unittest.TestCase):
         for name, contents in {
             "base-image-digest.txt": "ubuntu@sha256:" + "b" * 64,
             "worker-os.txt": "Ubuntu 24.04 LTS",
-            "runtime-dependencies.txt": pins.strip() + "\npip==26.3.1",
+            "runtime-dependencies.txt": pins.strip(),
             "base-os-packages.tsv": "libsqlite3-0\t1:1.0-1",
             "worker-os-packages.tsv": "libsqlite3-0\t1:1.0-2",
             "worker-os-source-packages.tsv": "libsqlite3-0\t1:1.0-2\tsqlite3\t1:1.0-2",
@@ -461,8 +461,8 @@ class EvidenceTests(unittest.TestCase):
     def test_targeted_python_advisory_still_reported_blocks(self):
         self.clean_scan()
         raw = json.loads((self.evidence / "image-vulnerabilities.json").read_text())
-        raw["Results"][1]["Vulnerabilities"] = [{"Severity": "LOW", "PkgName": "pip",
-                                               "InstalledVersion": "26.3.1", "VulnerabilityID": "CVE-2026-1703"}]
+        raw["Results"][1]["Vulnerabilities"] = [{"Severity": "LOW", "PkgName": "requests",
+                                               "InstalledVersion": "2.34.2", "VulnerabilityID": "CVE-2026-25645"}]
         self.put_json("image-vulnerabilities.json", raw)
         self.put_json("image-scan-summary.json", summarize(raw, self.values["worker-image-inspect.json"][0], expected_family="ubuntu", expected_version="24.04"))
         disposition = build_disposition(self.root, self.evidence)
