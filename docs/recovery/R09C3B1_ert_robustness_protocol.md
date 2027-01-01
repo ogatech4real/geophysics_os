@@ -158,3 +158,10 @@ Local complete regression: 263 engine tests and 30 subtests passed;
 206 worker tests passed. Full numerical evidence is retained as an
 independent CI artifact on each run. The local result is not a substitute
 for the pending remote execution on the new commit.
+
+R09C.3B2 continues the offline assessment with a full-SVD data-nullspace
+witness, nonlinear verification of contrasting models, and conditional
+linearized Gaussian sampling diagnostics. See
+[R09C3B2_ert_nonuniqueness_and_sampling.md](R09C3B2_ert_nonuniqueness_and_sampling.md).
+The resulting conditional intervals must not be published as field
+uncertainty.

@@ -188,6 +188,62 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  simpeg-nonuniqueness:
+    name: Isolated ERT non-uniqueness and conditional sampling (Python 3.12)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+      MPLBACKEND: Agg
+    defaults:
+      run:
+        working-directory: engine/kernel/python
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: engine/kernel/python/benchmarks/r09c0-simpeg-requirements.txt
+      - name: Install isolated candidate dependencies
+        run: |
+          python -m pip install -r benchmarks/r09c0-simpeg-requirements.txt
+          python -m pip check
+          python -m pip freeze > simpeg-nonuniqueness-dependencies.txt
+      - name: Verify nonlinear alternative models and conditional sampling diagnostics
+        run: |
+          status=0
+          python -m benchmarks.r09c3b2_nonuniqueness > simpeg-nonuniqueness.json || status=$?
+          python - <<'REPORT'
+          import json
+          with open("simpeg-nonuniqueness.json") as stream:
+              r = json.load(stream)
+          print(json.dumps({k:r[k] for k in ("audit_revision", "training_observations",
+            "heldout_observations", "parameters", "metrics", "limits", "checks",
+            "nonuniqueness_and_conditional_sampling_gate_passed",
+            "field_inversion_qualified", "calibrated_field_uncertainty_qualified",
+            "nonlinear_uncertainty_qualified", "elapsed_seconds")}, indent=2))
+          print(json.dumps({k:r["spectrum"][k] for k in ("rank", "nullity",
+                "rank_threshold", "structural_nullity_lower_bound")}, indent=2))
+          print(json.dumps({k:r["conditional_noise_study"][k] for k in ("draws",
+                "effective_data_degrees_of_freedom", "mean_centered_95_coverage",
+                "mean_truth_95_coverage", "mean_bias_aware_theory_truth_coverage")}, indent=2))
+          REPORT
+          exit "$status"
+      - name: Retain non-uniqueness and conditional sampling evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: r09c3b2-simpeg-nonuniqueness
+          path: |
+            engine/kernel/python/simpeg-nonuniqueness.json
+            engine/kernel/python/simpeg-nonuniqueness-dependencies.txt
+          if-no-files-found: ignore
+          retention-days: 14
+
   auth-storage:
     name: Real Supabase Auth, Storage, queue and ERT QC
     runs-on: ubuntu-24.04
