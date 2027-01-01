@@ -254,6 +254,13 @@ try {
     assert.ok(process.env.GEO_R10A_WORKER_IMAGE, "Release worker image must be built before live CI");
     const { verifyErtWorkflow } = await import("./r09b-ert-workflow.mjs");
     await verifyErtWorkflow({ a, b, aProject, bProject, request, ok, admin });
+    if (process.env.GEO_R10B_BROWSER_QA === "1") {
+      // A fresh ordinary tenant avoids consuming the previous user's quota.
+      const browserUser = await makeUser("workbench");
+      const browserProject = await request(browserUser, "/api/projects", 201, {name:"R10B browser fixture"});
+      const {verifyBrowserWorkbench} = await import("./r10b-browser-workbench.mjs");
+      await verifyBrowserWorkbench({base,user:browserUser,other:b,project:browserProject,request});
+    }
   }
 } finally {
   if (server.exitCode === null && server.signalCode === null) server.kill();

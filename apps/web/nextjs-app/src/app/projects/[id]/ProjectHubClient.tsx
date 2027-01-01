@@ -40,6 +40,7 @@ export function ProjectHubClient({ projectId }: { projectId: string }) {
 
     setBusy(true);
     try {
+      setMsg("Uploading source file…");
       // 1) Upload raw dataset to Storage (private bucket with RLS policy)
       const { data: auth } = await supabase.auth.getUser();
       const uid = auth?.user?.id;
@@ -59,6 +60,7 @@ export function ProjectHubClient({ projectId }: { projectId: string }) {
       const raw_uri = `supabase://${bucket}/${datasetPath}`;
 
       // 2) Register dataset in DB
+      setMsg("Verifying and registering the input snapshot…");
       const dsRes = await fetch("/api/datasets", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -81,6 +83,7 @@ export function ProjectHubClient({ projectId }: { projectId: string }) {
       if (!dsRes.ok) throw new Error(ds?.error ?? "Failed to register dataset");
 
       // 3) Create run (internal job queue), user sees "Run ERT QC"
+      setMsg("Input registered. Queuing the ERT QC run…");
       const runRes = await fetch("/api/runs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -103,9 +106,10 @@ export function ProjectHubClient({ projectId }: { projectId: string }) {
       const runId = runData?.run?.id;
       if (!runId) throw new Error("Run id missing");
 
-      setMsg("Run started. Redirecting to results…");
+      setMsg("Run queued. Opening execution status…");
       router.push(`/runs/${runId}`);
     } catch (e: any) {
+      setMsg(null);
       setErr(e?.message ?? "Failed");
     } finally {
       setBusy(false);
@@ -123,8 +127,9 @@ export function ProjectHubClient({ projectId }: { projectId: string }) {
           </div>
 
           <div>
-            <label className="text-xs text-white/60">Format</label>
+            <label htmlFor="ert-format" className="text-xs text-white/60">Format</label>
             <select
+              id="ert-format" disabled={busy}
               className="mt-1 w-full rounded-xl border border-white/10 bg-gray-900 px-3 py-2"
               value={format}
               onChange={(e) => { setFormat(e.target.value); setFile(null); }}
@@ -143,9 +148,10 @@ export function ProjectHubClient({ projectId }: { projectId: string }) {
           </div>
 
           <div>
-            <label className="text-xs text-white/60">Dataset file</label>
+            <label htmlFor="ert-file" className="text-xs text-white/60">Dataset file</label>
             <input
               key={format}
+              id="ert-file" disabled={busy}
               type="file"
               accept={format === ERT_OBSERVATION_PACKAGE_FORMAT ? ".json" : ".csv"}
               className="mt-1 w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm"
@@ -165,11 +171,11 @@ export function ProjectHubClient({ projectId }: { projectId: string }) {
           disabled={busy || !file}
           className="mt-4 w-full rounded-xl border border-white/10 bg-white/10 px-4 py-2 text-sm hover:bg-white/15 disabled:opacity-50"
         >
-          {busy ? "Running…" : "Run ERT QC"}
+          {busy ? "Submitting…" : "Run ERT QC"}
         </button>
 
-        {msg ? <div className="mt-3 text-xs text-emerald-300/80">{msg}</div> : null}
-        {err ? <div className="mt-3 text-xs text-red-300/80">{err}</div> : null}
+        {msg ? <div role="status" className="mt-3 text-xs text-emerald-300/80">{msg}</div> : null}
+        {err ? <div role="alert" className="mt-3 text-xs text-red-300/80">{err}</div> : null}
 
         <div className="mt-4 text-xs text-white/60">
           QC summaries and plots are published for successful runs. Field inversion is not enabled.

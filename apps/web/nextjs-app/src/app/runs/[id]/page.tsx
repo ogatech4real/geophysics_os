@@ -12,25 +12,50 @@ import { ERT_OBSERVATION_PACKAGE_FORMAT } from "@/lib/ert-observation-package";
 export default function RunDetailsPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const [data, setData] = useState<any>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [refresh, setRefresh] = useState(0);
 
   useEffect(() => {
-    // Use relative URL to avoid CSP violations
-    fetch(`/api/runs/details?run_id=${id}`, { cache: "no-store" })
-      .then((res) => res.json())
-      .then((data) => setData(data))
-      .catch(() => setData(null));
-  }, [id]);
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    async function poll() {
+      try {
+        const res = await fetch(`/api/runs/details?run_id=${encodeURIComponent(id)}`, {
+          cache: "no-store", signal: controller.signal,
+        });
+        if (!res.ok) {
+          if (controller.signal.aborted) return;
+          setData(null);
+          setError(res.status === 404 ? "Run not found" : res.status === 401 ? "Sign in to view this run" : "Run status temporarily unavailable");
+          if (res.status !== 404 && res.status !== 401) timer = setTimeout(poll, 4000);
+          return;
+        }
+        const next = await res.json();
+        if (controller.signal.aborted) return;
+        if (!next.run || next.run.id !== id) throw new Error("Invalid run response");
+        setData(next);
+        setError(null);
+        if (next.run.status === "queued" || next.run.status === "running") timer = setTimeout(poll, 2000);
+      } catch {
+        if (controller.signal.aborted) return;
+        setError("Run status temporarily unavailable");
+        timer = setTimeout(poll, 4000);
+      }
+    }
+    void poll();
+    return () => { controller.abort(); if (timer) clearTimeout(timer); };
+  }, [id, refresh]);
 
-  if (!data?.run) {
+  if (!data?.run || data.run.id !== id) {
     return (
       <div className="min-h-screen bg-mesh vignette relative overflow-hidden">
         <TopNav />
-        <GridField density="low" animated={false} />
         <main className="relative mx-auto max-w-6xl px-6 py-10">
-          <ScientificCard variant="accent" title="Run not found">
-            <p className="text-sm text-white/70">
-              This run does not exist or you do not have access to it.
+          <ScientificCard variant="accent" title={error ?? "Loading run"}>
+            <p role="status" className="text-sm text-white/70">
+              {error ? "The requested run is unavailable. Check access or retry." : "Retrieving execution status…"}
             </p>
+            {error && <button className="mt-3 underline text-sm" onClick={()=>setRefresh(v=>v+1)}>Retry</button>}
           </ScientificCard>
         </main>
       </div>
@@ -73,14 +98,16 @@ export default function RunDetailsPage({ params }: { params: Promise<{ id: strin
         >
           <div className="flex items-center justify-between mb-4">
             <h1 className="text-3xl font-bold text-white/95">Run Details</h1>
-            <StatusBadge status={run.status as any} showPulse={run.status === "running"} />
+            <div data-testid="run-status"><StatusBadge status={run.status as any} showPulse={run.status === "running" || run.status === "queued"} /></div>
           </div>
           <p className="text-base text-white/70 leading-relaxed max-w-2xl">
-            Complete provenance and execution details for this workflow run. All artifacts, 
-            configuration, and execution history are immutable and traceable.
+            Execution status and committed publication provenance for this run.
           </p>
         </motion.div>
 
+        {error && <p role="alert" className="mb-4 text-sm text-amber-300">{error}; showing last known status.</p>}
+        {(run.status === "queued" || run.status === "running") && <p role="status" className="mb-4 text-sm text-white/70">Status updates automatically while the worker processes this run.</p>}
+        {run.status === "failed" && <p role="alert" className="mb-4 text-sm text-red-300">Processing failed. No successful QC publication is available. Review the job error below.</p>}
         <div className="grid gap-6 md:grid-cols-2 mb-6">
           <motion.div
             initial={{ opacity: 0, y: 20 }}
@@ -178,7 +205,7 @@ export default function RunDetailsPage({ params }: { params: Promise<{ id: strin
         )}
 
         <div className="mb-6">
-          <RunActionsClient />
+          <RunActionsClient key={run.id} runId={run.id} eligible={run.status === "succeeded" && run.workflow_name === "ert_qc" && Boolean(input_revision && dataset_revision)} />
         </div>
 
         <div className="grid gap-6 md:grid-cols-2">
@@ -202,7 +229,7 @@ export default function RunDetailsPage({ params }: { params: Promise<{ id: strin
                         <StatusBadge status={j.status as any} />
                       </div>
                       <div className="text-xs text-white/60">
-                        Attempts: {j.attempts || 1}
+                        Attempts: {j.attempts ?? 0}
                       </div>
                       {j.last_error && (
                         <div className="mt-2 text-xs text-red-300/80 whitespace-pre-wrap bg-red-500/10 p-2 rounded border border-red-500/20">

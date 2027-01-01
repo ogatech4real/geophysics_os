@@ -545,6 +545,16 @@ export async function verifyErtWorkflow({ a, b, aProject, bProject, request, ok,
   assert.equal(subsequentNative.dataset_revision.normalized_dataset_sha256,nativeRevision.normalized_dataset_sha256);
   assert.deepEqual((await details(a,nativeRun.run.id)).dataset_revision,nativeRevision);
   assert.ok((await readSigned(a,"datasets-norm",nativeNormPath)).equals(nativeNormalized));
+  // Export must follow the original publication even after the dataset's
+  // compatibility pointer has advanced to a subsequent run.
+  const originalExport=await request(a,"/api/runs/export-manifest?run_id="+nativeRun.run.id,200);
+  const nextExport=await request(a,"/api/runs/export-manifest?run_id="+nativeAgain.run.id,200);
+  assert.equal(originalExport.manifest.input_format,nativeFormat);
+  assert.equal(originalExport.manifest.files.find(f=>f.role==="raw_input").name,"input/raw.json");
+  assert.equal(originalExport.manifest.files.find(f=>f.role==="normalized_dataset").sha256,nativeRevision.normalized_dataset_sha256);
+  assert.equal(originalExport.locations.find(f=>f.bucket==="datasets-norm").path,nativeNormPath);
+  assert.notEqual(originalExport.locations.find(f=>f.bucket==="datasets-norm").path,nextExport.locations.find(f=>f.bucket==="datasets-norm").path);
+  await request(b,"/api/runs/export-manifest?run_id="+nativeRun.run.id,404);
   console.log("PASS R09C.1B native package admission, immutable signed values/uncertainty/provenance, tenant isolation and reproducible revisions");
 
   // A valid byte registration is not successful scientific admission. No

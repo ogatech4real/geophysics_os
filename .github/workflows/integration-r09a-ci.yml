@@ -455,10 +455,15 @@ jobs:
           npm run build
           npm audit --omit=dev --audit-level=low
 
-      - name: Live Auth, tenant, raw Storage and ERT QC integration
+      - name: Install pinned Playwright Chromium for browser acceptance
+        working-directory: apps/web/nextjs-app
+        run: npx --no-install playwright install --with-deps chromium
+
+      - name: Live Auth, tenant, raw Storage and ERT QC workbench integration
         working-directory: apps/web/nextjs-app
         env:
           GEO_R09B_QA: '1'
+          GEO_R10B_BROWSER_QA: '1'
           WORKER_ID: r09b-ci
           WORKER_VERSION: ${{ github.sha }}
           ENGINE_VERSION: ${{ github.sha }}

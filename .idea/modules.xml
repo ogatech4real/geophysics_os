@@ -2,7 +2,8 @@
 <project version="4">
   <component name="ProjectModuleManager">
     <modules>
-      <module fileurl="file://$PROJECT_DIR$/.idea/geophysics_os.iml" filepath="$PROJECT_DIR$/.idea/geophysics_os.iml" />
+      <module fileurl="file://$PROJECT_DIR$/.idea/GeophysicsOS-Recovery.iml" filepath="$PROJECT_DIR$/.idea/GeophysicsOS-Recovery.iml" />
+      <module fileurl="file://$PROJECT_DIR$/.idea/geophos-engine.iml" filepath="$PROJECT_DIR$/.idea/geophos-engine.iml" />
     </modules>
   </component>
 </project>

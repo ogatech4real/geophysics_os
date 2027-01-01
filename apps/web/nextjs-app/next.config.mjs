@@ -5,6 +5,8 @@ const nextConfig = {
     optimizePackageImports: ["framer-motion"],
   },
   async headers() {
+    const localQaOrigin = process.env.GITHUB_ACTIONS === "true" && process.env.GEO_R09A_QA === "1" &&
+      process.env.NEXT_PUBLIC_SUPABASE_URL === "http://127.0.0.1:54321" ? " http://127.0.0.1:54321" : "";
     const privateRoutes = [
       "/api/:path*",
       "/auth/:path*",
@@ -49,9 +51,9 @@ const nextConfig = {
               "default-src 'self'",
               "script-src 'self' 'unsafe-eval' 'unsafe-inline'", // Phase 0: Needed for Next.js
               "style-src 'self' 'unsafe-inline'", // Phase 0: Needed for Tailwind
-              "img-src 'self' data: https:",
+              "img-src 'self' data: https:" + localQaOrigin,
               "font-src 'self' data:",
-              "connect-src 'self' https://*.supabase.co https://api.openai.com",
+              "connect-src 'self' https://*.supabase.co https://api.openai.com" + localQaOrigin,
               "frame-src 'self' https://challenges.cloudflare.com", // Turnstile
             ].join("; "),
           },
