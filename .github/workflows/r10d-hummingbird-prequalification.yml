@@ -88,34 +88,34 @@ jobs:
             --user 10001:10001 --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m --entrypoint python3 "$runtime" \
             -I -c 'import importlib.util,json,os,sqlite3,ssl,sys; print(json.dumps({"python":list(sys.version_info[:3]),"executable":sys.executable,"uid":os.getuid(),"sqlite":sqlite3.sqlite_version,"openssl":ssl.OPENSSL_VERSION,"installer_modules":{n:importlib.util.find_spec(n) is not None for n in ("pip","setuptools","wheel")}}))' > "$EVIDENCE/runtime-identity.json"
           docker save -o "$RUNNER_TEMP/hummingbird-selected.tar" "$runtime"
+          chmod a+r "$RUNNER_TEMP/hummingbird-selected.tar"
           sha256sum "$RUNNER_TEMP/hummingbird-selected.tar" | cut -d ' ' -f 1 > "$EVIDENCE/selected-archive.sha256"
       - name: Scan the identical archive using a Hummingbird-capable independent scanner
         shell: bash
         run: |
           set -euo pipefail
-          syft_tag=docker.io/anchore/syft:v1.58.0
-          grype_tag=docker.io/anchore/grype:v0.124.0
-          docker pull --platform linux/amd64 "$syft_tag"
-          docker pull --platform linux/amd64 "$grype_tag"
-          syft="$(docker image inspect "$syft_tag" --format '{{index .RepoDigests 0}}')"
-          grype="$(docker image inspect "$grype_tag" --format '{{index .RepoDigests 0}}')"
+          syft=anchore/syft@sha256:1be4f32a53fdf0e20751603b88a26853044648089a017cc5cad7f5778a9fda03
+          grype=anchore/grype@sha256:4a04a5aa499cf7b31034a7a64adc098d642ab35b76535db878503dfacf8e9a77
+          docker pull --platform linux/amd64 "$syft"
+          docker pull --platform linux/amd64 "$grype"
           printf '%s\n' "$syft" > "$EVIDENCE/syft-image-ref.txt"
           printf '%s\n' "$grype" > "$EVIDENCE/grype-image-ref.txt"
           docker run --rm "$syft" version > "$EVIDENCE/syft-version.txt"
           docker run --rm "$grype" version > "$EVIDENCE/grype-version.txt"
           docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges=true \
+            --user "$(id -u):$(id -g)" -e SYFT_CHECK_FOR_APP_UPDATE=false \
             -v "$RUNNER_TEMP/hummingbird-selected.tar:/scan/image.tar:ro" "$syft" docker-archive:/scan/image.tar -o syft-json > "$EVIDENCE/syft.json"
           mkdir -p "$RUNNER_TEMP/hummingbird-grype-db"
           docker run --rm --cap-drop ALL --security-opt no-new-privileges=true \
-            -e GRYPE_DB_CACHE_DIR=/grype-db -v "$RUNNER_TEMP/hummingbird-grype-db:/grype-db" \
+            --user "$(id -u):$(id -g)" -e GRYPE_CHECK_FOR_APP_UPDATE=false -e GRYPE_DB_CACHE_DIR=/grype-db -v "$RUNNER_TEMP/hummingbird-grype-db:/grype-db" \
             -v "$RUNNER_TEMP/hummingbird-selected.tar:/scan/image.tar:ro" "$grype" \
             docker-archive:/scan/image.tar -o json > "$EVIDENCE/grype.json"
-          docker run --rm --network none -e GRYPE_DB_CACHE_DIR=/grype-db -v "$RUNNER_TEMP/hummingbird-grype-db:/grype-db" \
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges=true --user "$(id -u):$(id -g)" -e GRYPE_CHECK_FOR_APP_UPDATE=false -e GRYPE_DB_AUTO_UPDATE=false -e GRYPE_DB_CACHE_DIR=/grype-db -v "$RUNNER_TEMP/hummingbird-grype-db:/grype-db" \
             "$grype" db status -o json > "$EVIDENCE/grype-db-status.json"
           # Coverage controls: the database must actually contain advisory
           # records for the installed distro, even when the image is fixed.
-          for cve in CVE-2026-154739 CVE-2026-154740 CVE-2026-159452 CVE-2026-146838 CVE-2026-54369 CVE-2026-78410; do
-            docker run --rm --network none -e GRYPE_DB_AUTO_UPDATE=false -e GRYPE_DB_CACHE_DIR=/grype-db \
+          for cve in CVE-2025-69720 CVE-2026-119373 CVE-2026-119374 CVE-2026-119379 CVE-2026-119586 CVE-2026-146838 CVE-2026-154739 CVE-2026-154740 CVE-2026-159452 CVE-2026-16742 CVE-2026-54369 CVE-2026-76642 CVE-2026-78408 CVE-2026-78409 CVE-2026-78410 CVE-2026-91094 CVE-2026-9538; do
+            docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges=true --user "$(id -u):$(id -g)" -e GRYPE_CHECK_FOR_APP_UPDATE=false -e GRYPE_DB_AUTO_UPDATE=false -e GRYPE_DB_CACHE_DIR=/grype-db \
               -v "$RUNNER_TEMP/hummingbird-grype-db:/grype-db" "$grype" db search --vuln "$cve" -o json > "$EVIDENCE/$cve-db-search.json"
           done
           test "$(sha256sum "$RUNNER_TEMP/hummingbird-selected.tar" | cut -d ' ' -f 1)" = "$(cat "$EVIDENCE/selected-archive.sha256")"
