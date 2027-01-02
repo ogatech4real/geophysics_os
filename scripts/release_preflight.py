@@ -60,6 +60,7 @@ SOURCE_FILES = (
     "workers/python/runtime_inventory.py",
     "scripts/tests/test_release_runtime_inventory.py",
     "supabase/tests/r10da_execution_gate_contract.sql",
+    "supabase/tests/r10da_database_advisor_contract.sql",
     "apps/web/nextjs-app/src/lib/workflows/execution-gate.ts",
     "apps/web/nextjs-app/src/app/api/runs/route.ts",
     "apps/web/nextjs-app/src/app/projects/[id]/page.tsx",
