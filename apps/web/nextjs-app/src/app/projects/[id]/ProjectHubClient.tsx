@@ -8,7 +8,7 @@ import { NeonCard } from "@/components/NeonCard";
 import { ERT_OBSERVATION_PACKAGE_FORMAT, ERT_QC_WORKFLOW, ERT_INPUT_FORMATS,
   isSupportedErtInput, isSupportedInputSize } from "@/lib/workflows/registry";
 
-export function ProjectHubClient({ projectId }: { projectId: string }) {
+export function ProjectHubClient({ projectId, executionEnabled }: { projectId: string; executionEnabled: boolean }) {
   const router = useRouter();
   const supabase = supabaseBrowser();
 
@@ -81,6 +81,12 @@ export function ProjectHubClient({ projectId }: { projectId: string }) {
 
       const ds = await dsRes.json().catch(() => ({}));
       if (!dsRes.ok) throw new Error(ds?.error ?? "Failed to register dataset");
+
+      if (!executionEnabled) {
+        setMsg("Dataset verified and registered. Processing is not enabled; no run was queued.");
+        setFile(null);
+        return;
+      }
 
       // 3) Create run (internal job queue), user sees "Run ERT QC"
       setMsg("Input registered. Queuing the ERT QC run…");
@@ -161,9 +167,9 @@ export function ProjectHubClient({ projectId }: { projectId: string }) {
         </div>
       </NeonCard>
 
-      <NeonCard title="Run analysis">
+      <NeonCard title={executionEnabled ? "Run analysis" : "Register dataset"}>
         <div className="text-sm text-white/70">
-          Workflow selected: <span className="font-mono text-xs">{workflow_name}</span>
+          {executionEnabled ? <>Workflow selected: <span className="font-mono text-xs">{workflow_name}</span></> : "Processing is not enabled. Registration verifies the input only."}
         </div>
 
         <button
@@ -171,14 +177,14 @@ export function ProjectHubClient({ projectId }: { projectId: string }) {
           disabled={busy || !file}
           className="mt-4 w-full rounded-xl border border-white/10 bg-white/10 px-4 py-2 text-sm hover:bg-white/15 disabled:opacity-50"
         >
-          {busy ? "Submitting…" : "Run ERT QC"}
+          {busy ? "Submitting…" : executionEnabled ? "Run ERT QC" : "Register dataset"}
         </button>
 
         {msg ? <div role="status" className="mt-3 text-xs text-emerald-300/80">{msg}</div> : null}
         {err ? <div role="alert" className="mt-3 text-xs text-red-300/80">{err}</div> : null}
 
         <div className="mt-4 text-xs text-white/60">
-          QC summaries and plots are published for successful runs. Field inversion is not enabled.
+          {executionEnabled ? "QC summaries and plots are published for successful runs. Field inversion is not enabled." : "No worker execution, QC publication or inversion is available during foundation staging."}
         </div>
       </NeonCard>
     </div>

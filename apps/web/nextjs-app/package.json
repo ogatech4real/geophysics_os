@@ -8,7 +8,7 @@
     "start": "next start -p 3000",
     "lint": "eslint src",
     "typecheck": "next typegen && tsc --noEmit",
-    "test:contracts": "node --test tests/schema-contracts.test.mjs tests/proxy-session.test.mjs tests/r10a-proxy-quota.test.mjs tests/r10b-export-contract.test.mjs tests/r10c2-operational.test.mjs",
+    "test:contracts": "node --test tests/schema-contracts.test.mjs tests/proxy-session.test.mjs tests/r10a-proxy-quota.test.mjs tests/r10b-export-contract.test.mjs tests/r10c2-operational.test.mjs tests/r10da-execution-gate.test.mjs",
     "test:smoke": "node tests/web-smoke.mjs",
     "test:integration:r09a": "node tests/r09a-auth-storage.mjs"
   },

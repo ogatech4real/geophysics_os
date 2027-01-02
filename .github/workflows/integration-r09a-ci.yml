@@ -348,6 +348,11 @@ jobs:
           "${local_psql[@]}" -Atc 'select version from supabase_migrations.schema_migrations order by version' > actual_versions.txt
           diff -u expected_versions.txt actual_versions.txt
           test "$("${local_psql[@]}" -Atc "select current_setting('server_version_num')::integer / 10000")" = 17
+          "${local_psql[@]}" -f "$GITHUB_WORKSPACE/supabase/tests/r10da_execution_gate_contract.sql"
+          # Enable only the freshly created, explicitly guarded loopback stack
+          # after proving the default-disabled contract. Hosted migrations never enable execution.
+          "${local_psql[@]}" -c "update public.workflow_execution_gate set enabled=true where singleton"
+          test "$("${local_psql[@]}" -Atc 'select enabled from public.workflow_execution_gate where singleton')" = t
           "${local_psql[@]}" -f "$GITHUB_WORKSPACE/supabase/tests/r07d2_tenant_storage_contract.sql"
           "${local_psql[@]}" -f "$GITHUB_WORKSPACE/supabase/tests/r07d3_authorization_integrity_contract.sql"
           "${local_psql[@]}" -f "$GITHUB_WORKSPACE/supabase/tests/r09b1_atomic_enqueue_contract.sql"
