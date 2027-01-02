@@ -90,6 +90,14 @@ jobs:
           docker save -o "$RUNNER_TEMP/hummingbird-selected.tar" "$runtime"
           chmod a+r "$RUNNER_TEMP/hummingbird-selected.tar"
           sha256sum "$RUNNER_TEMP/hummingbird-selected.tar" | cut -d ' ' -f 1 > "$EVIDENCE/selected-archive.sha256"
+      - name: Capture official vendor machine-readable package advisories
+        shell: bash
+        run: |
+          set -euo pipefail
+          for advisory in 120213 114361 34351 63162; do
+            curl --fail --silent --show-error --location "https://security.access.redhat.com/data/csaf/v2/advisories/2026/rhsa-2026_${advisory}.json" -o "$EVIDENCE/rhsa-2026_${advisory}.json"
+          done
+          (cd "$EVIDENCE"; sha256sum rhsa-2026_*.json > vendor-advisories.sha256)
       - name: Scan the identical archive using a Hummingbird-capable independent scanner
         shell: bash
         run: |
@@ -102,20 +110,24 @@ jobs:
           printf '%s\n' "$grype" > "$EVIDENCE/grype-image-ref.txt"
           docker run --rm "$syft" version > "$EVIDENCE/syft-version.txt"
           docker run --rm "$grype" version > "$EVIDENCE/grype-version.txt"
+          mkdir -p "$RUNNER_TEMP/hummingbird-scanner-scratch"
           docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges=true \
-            --user "$(id -u):$(id -g)" -e SYFT_CHECK_FOR_APP_UPDATE=false \
+            --user "$(id -u):$(id -g)" -e HOME=/scratch -e TMPDIR=/scratch -e XDG_CACHE_HOME=/scratch/cache \
+            --tmpfs /tmp:rw,nosuid,nodev,size=256m,mode=1777 \
+            -v "$RUNNER_TEMP/hummingbird-scanner-scratch:/scratch" -e SYFT_CHECK_FOR_APP_UPDATE=false \
             -v "$RUNNER_TEMP/hummingbird-selected.tar:/scan/image.tar:ro" "$syft" docker-archive:/scan/image.tar -o syft-json > "$EVIDENCE/syft.json"
           mkdir -p "$RUNNER_TEMP/hummingbird-grype-db"
           docker run --rm --cap-drop ALL --security-opt no-new-privileges=true \
-            --user "$(id -u):$(id -g)" -e GRYPE_CHECK_FOR_APP_UPDATE=false -e GRYPE_DB_CACHE_DIR=/grype-db -v "$RUNNER_TEMP/hummingbird-grype-db:/grype-db" \
+            --user "$(id -u):$(id -g)" -e HOME=/scratch -e TMPDIR=/scratch -e XDG_CACHE_HOME=/scratch/cache --tmpfs /tmp:rw,nosuid,nodev,size=256m,mode=1777 -v "$RUNNER_TEMP/hummingbird-scanner-scratch:/scratch" -e GRYPE_CHECK_FOR_APP_UPDATE=false -e GRYPE_DB_CACHE_DIR=/grype-db -v "$RUNNER_TEMP/hummingbird-grype-db:/grype-db" \
             -v "$RUNNER_TEMP/hummingbird-selected.tar:/scan/image.tar:ro" "$grype" \
             docker-archive:/scan/image.tar -o json > "$EVIDENCE/grype.json"
-          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges=true --user "$(id -u):$(id -g)" -e GRYPE_CHECK_FOR_APP_UPDATE=false -e GRYPE_DB_AUTO_UPDATE=false -e GRYPE_DB_CACHE_DIR=/grype-db -v "$RUNNER_TEMP/hummingbird-grype-db:/grype-db" \
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges=true --user "$(id -u):$(id -g)" -e HOME=/scratch -e TMPDIR=/scratch -e XDG_CACHE_HOME=/scratch/cache --tmpfs /tmp:rw,nosuid,nodev,size=256m,mode=1777 -v "$RUNNER_TEMP/hummingbird-scanner-scratch:/scratch" -e GRYPE_CHECK_FOR_APP_UPDATE=false -e GRYPE_DB_AUTO_UPDATE=false -e GRYPE_DB_CACHE_DIR=/grype-db -v "$RUNNER_TEMP/hummingbird-grype-db:/grype-db" \
             "$grype" db status -o json > "$EVIDENCE/grype-db-status.json"
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges=true --user "$(id -u):$(id -g)" -e HOME=/scratch -e TMPDIR=/scratch -e XDG_CACHE_HOME=/scratch/cache --tmpfs /tmp:rw,nosuid,nodev,size=256m,mode=1777 -v "$RUNNER_TEMP/hummingbird-scanner-scratch:/scratch" -e GRYPE_CHECK_FOR_APP_UPDATE=false -e GRYPE_DB_AUTO_UPDATE=false -e GRYPE_DB_CACHE_DIR=/grype-db -v "$RUNNER_TEMP/hummingbird-grype-db:/grype-db" "$grype" db providers -o json > "$EVIDENCE/grype-db-providers.json"
           # Coverage controls: the database must actually contain advisory
           # records for the installed distro, even when the image is fixed.
           for cve in CVE-2025-69720 CVE-2026-119373 CVE-2026-119374 CVE-2026-119379 CVE-2026-119586 CVE-2026-146838 CVE-2026-154739 CVE-2026-154740 CVE-2026-159452 CVE-2026-16742 CVE-2026-54369 CVE-2026-76642 CVE-2026-78408 CVE-2026-78409 CVE-2026-78410 CVE-2026-91094 CVE-2026-9538; do
-            docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges=true --user "$(id -u):$(id -g)" -e GRYPE_CHECK_FOR_APP_UPDATE=false -e GRYPE_DB_AUTO_UPDATE=false -e GRYPE_DB_CACHE_DIR=/grype-db \
+            docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges=true --user "$(id -u):$(id -g)" -e HOME=/scratch -e TMPDIR=/scratch -e XDG_CACHE_HOME=/scratch/cache --tmpfs /tmp:rw,nosuid,nodev,size=256m,mode=1777 -v "$RUNNER_TEMP/hummingbird-scanner-scratch:/scratch" -e GRYPE_CHECK_FOR_APP_UPDATE=false -e GRYPE_DB_AUTO_UPDATE=false -e GRYPE_DB_CACHE_DIR=/grype-db \
               -v "$RUNNER_TEMP/hummingbird-grype-db:/grype-db" "$grype" db search --vuln "$cve" -o json > "$EVIDENCE/$cve-db-search.json"
           done
           test "$(sha256sum "$RUNNER_TEMP/hummingbird-selected.tar" | cut -d ' ' -f 1)" = "$(cat "$EVIDENCE/selected-archive.sha256")"
