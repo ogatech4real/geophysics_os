@@ -48,3 +48,13 @@
   deployments. Privately staged web artifacts and full worker enablement are
   separate, explicitly authorized decisions; preserve the prior ledger and
   tenant, security and scientific gates.
+
+- Hosted R10D-A verification (CI #41 accepted): preserve versions 0001–0028;
+  resolve the seven mutable function search paths and authenticated-callable
+  workspace definer in forward-only 0029. The existing self-only RLS and
+  SELECT grant on user_workspaces make invoker sufficient without changing
+  signatures, grants or workload admission. Retain service-only metric RPCs.
+  Prove two-tenant identity/ownership, missing-subject denial, project and
+  dataset registration, and the closed gate before approving a hosted replay.
+  Performance advisor observations on an empty database are recorded for
+  measured workload review, not arbitrary index removal or policy rewrites.

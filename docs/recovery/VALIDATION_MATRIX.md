@@ -210,3 +210,16 @@ scientific scope change.
 - Preserve 0001–0027 byte-for-byte; add contiguous 0028 with default-closed execution gate. Prove authenticated and service-role writes cannot enable it and direct inserts/RPC cannot enqueue, fail closed on missing gate.
 - Only guarded disposable CI can toggle the hold for existing acceptance suites. Verify actual dataset registration, closed API, direct RPC, direct table admission, project-page disclosure and zero processing rows, then rerun all original full-release acceptance gates.
 - Hosted qualification requires new project, ledger and gate verification, private preview protection, synthetic tenants and separate approvals. No worker credentials, job deployment or scheduler until the existing strict R10D-B security gate clears. See R10DA_staging_foundation.md.
+
+## R10D-A hosted advisor correction (candidate 0029)
+
+- Require all seven flagged function paths pinned to pg_catalog, pg_temp;
+  require get_user_workspace_id() invoker, no anon execute, authenticated
+  own-only mapping SELECT and existing service-role access.
+- Run disposable two-tenant workspace/project/dataset isolation and null-JWT
+  denial, plus service-only metrics RPCs before enabling local workload
+  admission. Rerun all existing seven CI jobs with 29 contiguous migrations.
+- After separate hosted approval, verify exact ledger, false gate, no queue
+  rows, security advisors and real protected web/tenant/storage tests.
+  Do not qualify hosted worker, restore/rollback or external staging from
+  this candidate. Empty-database index/plan advisories remain workload review.

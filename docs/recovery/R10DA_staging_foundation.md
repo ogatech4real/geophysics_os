@@ -1,4 +1,4 @@
-# R10D-A — isolated cloud foundation (candidate)
+# R10D-A — isolated cloud foundation (hosted migration verified; advisor candidate)
 
 Owner approved a fresh Supabase free-tier staging project in London, not a
 worker deployment. The original 0001–0027 migration chain and scientific
@@ -65,3 +65,33 @@ the disposable environment and rerun the original full scientific, security,
 browser, operational and batch gates. Unchanged vendor holds still block full
 worker clearance even if all functional jobs pass. No hosted result is
 asserted by this candidate document.
+
+## Hosted migration verification and advisor correction
+
+On 2 January 2027, CI #41 for recovery baseline `16a3f8cce9675dafcecabf01ca64365973790b13`
+passed all seven jobs. The new staging project was migrated with rollback
+rehearsal, explicit transaction-local path for the existing UUID extension,
+and atomic execution plus canonical version/name/statement history. Independent
+read-only verification matched all 28 versions and all 459 SQL statements to
+the accepted source. All 14 public tables use RLS, all four buckets are private,
+no Auth users/runs/jobs/ingestions exist, and the single gate row is false.
+The old project was not used or changed.
+
+Hosted security advisors reported seven invoker function search paths and one
+authenticated-callable definer. Migration 0029 is a single forward-only source
+candidate, with no grant or data changes and no gate toggle. Pin all seven
+paths and convert the exact workspace lookup to invoker: its body still filters
+by auth.uid(), and the underlying user_workspaces SELECT policy restricts
+readers to their own row, without recursion. Preserve the service-role-only
+metrics functions. The disposable SQL contract tests both tenant identities,
+no subject, real project/dataset registration, cross-tenant reads, metric
+execution, and disabled queue state, along with existing full CI gates.
+
+Performance advisor observations (16 uncovered FKs, 18 RLS initplans, 46
+unused indexes on empty state and 2 duplicate sets) are recorded for measured
+load review, not blanket index deletion or policy edits. No health finding.
+Do not equate security advisor warnings with an exploitation incident.
+0029 is not applied until the exact candidate and merge CI pass and the owner
+approves the forward-only hosted operation. Recheck the advisor after applying.
+Protected web staging and actual hosted synthetic Auth/Storage acceptance,
+worker qualification and hosted rollback/restore remain separate gates.
