@@ -27,6 +27,9 @@ HOSTED_ORIGIN = re.compile(r"https://[a-z0-9][a-z0-9-]*\.supabase\.co")
 LOCAL_ORIGIN = "http://127.0.0.1:54321"
 SOURCE_FILES = (
     ".dockerignore",
+    "vercel.json",
+    "apps/web/nextjs-app/vercel.json",
+    "scripts/tests/test_release_r10da_deployment_guard.py",
     ".github/workflows/integration-r09a-ci.yml",
     "deploy/worker-contract.json",
     "scripts/release_credentials.py",
@@ -56,6 +59,12 @@ SOURCE_FILES = (
     "workers/python/runtime_qualification.py",
     "workers/python/runtime_inventory.py",
     "scripts/tests/test_release_runtime_inventory.py",
+    "supabase/tests/r10da_execution_gate_contract.sql",
+    "apps/web/nextjs-app/src/lib/workflows/execution-gate.ts",
+    "apps/web/nextjs-app/src/app/api/runs/route.ts",
+    "apps/web/nextjs-app/src/app/projects/[id]/page.tsx",
+    "apps/web/nextjs-app/src/app/projects/[id]/ProjectHubClient.tsx",
+    "apps/web/nextjs-app/tests/r10da-execution-gate.test.mjs",
     "apps/web/nextjs-app/tests/r09a-auth-storage.mjs",
     "apps/web/nextjs-app/tests/r09b-ert-workflow.mjs",
     "apps/web/nextjs-app/tests/r10b-browser-workbench.mjs",

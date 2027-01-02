@@ -1,6 +1,7 @@
 import { TopNav } from "@/components/TopNav";
 import { NeonCard } from "@/components/NeonCard";
 import { ProjectHubClient } from "./ProjectHubClient";
+import { workflowExecutionEnabled } from "@/lib/workflows/execution-gate";
 import { supabaseServer } from "@/lib/supabase/server";
 
 async function fetchProject(projectId: string) {
@@ -16,7 +17,7 @@ async function fetchProject(projectId: string) {
     .single();
 
   if (error || !data) return null;
-  return data;
+  return { data, executionEnabled: await workflowExecutionEnabled(supabase) };
 }
 
 export default async function ProjectPage({
@@ -25,8 +26,8 @@ export default async function ProjectPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const p = await fetchProject(id);
-  if (!p) {
+  const result = await fetchProject(id);
+  if (!result) {
     return (
       <div className="min-h-screen bg-mesh vignette">
         <TopNav />
@@ -39,6 +40,7 @@ export default async function ProjectPage({
     );
   }
 
+  const { data: p, executionEnabled } = result;
   return (
     <div className="min-h-screen bg-mesh vignette">
       <TopNav />
@@ -51,9 +53,9 @@ export default async function ProjectPage({
         </div>
 
         <div className="mt-6 grid gap-6 md:grid-cols-2">
-          <NeonCard title="Start analysis">
+          <NeonCard title={executionEnabled ? "Start analysis" : "Staging foundation"}>
             <p className="text-sm text-white/70">
-              Upload your dataset, confirm minimal details, and run analysis. Results will appear automatically.
+              {executionEnabled ? "Upload your dataset, confirm minimal details, and run analysis. Results will appear automatically." : "You can register datasets and verify input storage. Processing is disabled while the worker is being qualified."}
             </p>
           </NeonCard>
 
@@ -65,7 +67,7 @@ export default async function ProjectPage({
         </div>
 
         <div className="mt-6">
-          <ProjectHubClient projectId={id} />
+          <ProjectHubClient projectId={id} executionEnabled={executionEnabled} />
         </div>
       </main>
     </div>

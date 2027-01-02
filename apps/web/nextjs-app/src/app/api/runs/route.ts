@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { supabaseServer } from "@/lib/supabase/server";
 import { RunCreateSchema } from "@/lib/contracts";
 import { Workflows, ERT_QC_WORKFLOW, isSupportedErtInput } from "@/lib/workflows/registry";
+import { workflowExecutionEnabled, PROCESSING_UNAVAILABLE } from "@/lib/workflows/execution-gate";
 import { hashConfig } from "@/lib/utils/hashing";
 import { z } from "zod";
 
@@ -26,6 +27,10 @@ export async function POST(req: Request) {
 
   const { data: authData, error: authErr } = await supabase.auth.getUser();
   if (authErr || !authData.user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  if (!await workflowExecutionEnabled(supabase)) {
+    return NextResponse.json({ error: PROCESSING_UNAVAILABLE }, { status: 503 });
+  }
 
   const parsed = RunCreateSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Invalid run request" }, { status: 400 });
@@ -84,6 +89,8 @@ export async function POST(req: Request) {
     p_config_hash: hashConfig(config),
   });
   if (error) {
+    // The database remains authoritative if gate state changes after our read.
+    if (error.code === "55000") return NextResponse.json({ error: PROCESSING_UNAVAILABLE }, { status: 503 });
     const status = error.code === "P0002" ? 404 : error.code === "22023" ? 400 : error.code === "42501" ? 403 : 500;
     return NextResponse.json({ error: status === 500 ? "Run enqueue failed" : error.message }, { status });
   }

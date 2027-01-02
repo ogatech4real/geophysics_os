@@ -1,6 +1,6 @@
 // Real integration checks. Never run these fixtures against a hosted project.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
@@ -200,7 +200,42 @@ try {
   await request(null, "/api/ai/interpret-run", 401, {});
   await request(null, "/api/runs/download-zip", 401, {});
   pass("R10A HTTP and direct SQL capability gates, AI and legacy ZIP disabled");
-  const dataset = await request(a, "/api/datasets", 201, payload);
+  // Rehearse staging's disabled gate against the actual web, API and direct
+  // PostgREST RPC before any processing. The initial guard above pins this
+  // script to an unlinked disposable CI stack; psql uses no hosted origin.
+  function setDisposableGate(enabled) {
+    const observed = execFileSync("psql", ["-X","-h","127.0.0.1","-p","54322","-U","postgres","-d","postgres","-v","ON_ERROR_STOP=1","-Atc",
+      "update public.workflow_execution_gate set enabled=" + (enabled ? "true" : "false") + " where singleton returning enabled"], {
+      env: {...process.env, PGPASSWORD:"postgres"}, encoding:"utf8"
+    });
+    assert.match(observed, enabled ? /^t\s*$/m : /^f\s*$/m);
+  }
+  let dataset;
+  setDisposableGate(false);
+  try {
+    dataset = await request(a, "/api/datasets", 201, payload);
+    const denied = await request(a, "/api/runs", 503, {
+      project_id:aProject.id, dataset_id:dataset.id, workflow_name:"ert_qc", config:{dataset_id:dataset.id}
+    });
+    assert.match(denied.error,/Processing is not enabled/);
+    const rpc = await a.sdk.rpc("enqueue_workflow_run", {
+      p_project_id:aProject.id,p_dataset_id:dataset.id,p_workflow_name:"ert_qc",
+      p_workflow_version:"ert_qc@0.1.0",p_config:{dataset_id:dataset.id},p_config_hash:"a".repeat(64),
+    });
+    assert.equal(rpc.error?.code,"55000");
+    assert.equal((await a.sdk.from("runs").insert({project_id:aProject.id,dataset_id:dataset.id,workflow_name:"ert_qc"})).error?.code,"55000");
+    assert.equal(ok(await admin.from("runs").select("id"),"Foundation runs").length,0);
+    assert.equal(ok(await admin.from("jobs").select("id"),"Foundation jobs").length,0);
+    assert.equal(ok(await admin.from("ingestions").select("id"),"Foundation ingestions").length,0);
+    const page = await fetch(base + "/projects/" + aProject.id, {
+      headers:{cookie:a.jar.header()},redirect:"manual",signal:AbortSignal.timeout(15000)
+    });
+    assert.equal(page.status,200);
+    assert.match(await page.text(),/Processing is disabled while the worker is being qualified/);
+    pass("R10D-A real dataset registration while API, direct RPC and inserts deny processing");
+  } finally {
+    setDisposableGate(true);
+  }
   assert.equal(dataset.project_id, aProject.id);
   assert.equal(dataset.created_by, a.id);
   assert.equal(dataset.workspace_id, a.workspace);
