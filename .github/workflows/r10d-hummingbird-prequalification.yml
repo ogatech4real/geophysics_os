@@ -1,0 +1,117 @@
+name: GeophysicsOS isolated Hummingbird runtime prequalification
+
+on:
+  push:
+    branches:
+      - recovery/probe/hummingbird
+    paths:
+      - '.github/workflows/r10d-hummingbird-prequalification.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hummingbird-prequalification
+  cancel-in-progress: true
+
+jobs:
+  public-image-evidence:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Initialize isolated anonymous registry client
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/hummingbird-evidence"
+          docker_config="$RUNNER_TEMP/hummingbird-anonymous-docker"
+          mkdir -p "$evidence" "$docker_config"
+          printf 'EVIDENCE=%s\nDOCKER_CONFIG=%s\n' "$evidence" "$docker_config" >> "$GITHUB_ENV"
+          printf 'source_revision=%s\nrun_id=%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" > "$evidence/probe-identity.txt"
+      - name: Discover exact maintained Python 3.12 image variants
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo=registry.access.redhat.com/hi/python
+          for variant in 3.12-runtime 3.12 3.12-builder; do
+            if docker pull --platform linux/amd64 "$repo:$variant" > "$EVIDENCE/$variant-pull.log" 2>&1; then
+              docker image inspect "$repo:$variant" > "$EVIDENCE/$variant-inspect.json"
+              docker inspect --format '{{index .RepoDigests 0}}' "$repo:$variant" > "$EVIDENCE/$variant-repodigest.txt"
+            else
+              printf 'Anonymous pull failed; tag availability not established.\n' > "$EVIDENCE/$variant-unavailable.txt"
+            fi
+          done
+          selected=
+          for variant in 3.12-runtime 3.12; do
+            if test -s "$EVIDENCE/$variant-repodigest.txt"; then
+              selected="$variant"
+              break
+            fi
+          done
+          printf '%s\n' "$selected" > "$EVIDENCE/selected-variant.txt"
+          if test -z "$selected"; then
+            printf 'blocked_no_public_python312_runtime_or_default_pull\n' > "$EVIDENCE/probe-status.txt"
+            exit 0
+          fi
+          ref="$(cat "$EVIDENCE/$selected-repodigest.txt")"
+          [[ "$ref" =~ ^registry\.access\.redhat\.com/hi/python@sha256:[a-f0-9]{64}$ ]]
+          printf '%s\n' "$ref" > "$EVIDENCE/selected-image-ref.txt"
+          docker image inspect "$ref" > "$EVIDENCE/selected-image-inspect.json"
+      - name: Verify official release signature and signed SBOM
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s "$EVIDENCE/selected-image-ref.txt" || exit 0
+          ref="$(cat "$EVIDENCE/selected-image-ref.txt")"
+          cosign_tag=registry.access.redhat.com/hi/cosign:latest
+          docker pull --platform linux/amd64 "$cosign_tag"
+          verifier="$(docker inspect --format '{{index .RepoDigests 0}}' "$cosign_tag")"
+          printf '%s\n' "$verifier" > "$EVIDENCE/cosign-repodigest.txt"
+          curl --fail --silent --show-error --location https://security.access.redhat.com/data/63405576.txt -o "$EVIDENCE/redhat-release-key.txt"
+          sha256sum "$EVIDENCE/redhat-release-key.txt" > "$EVIDENCE/redhat-release-key.sha256"
+          # Red Hat publishes detached signatures and does not use a public
+          # transparency log for these key-based signatures. Verify by digest.
+          docker run --rm --cap-drop ALL --security-opt no-new-privileges=true \
+            -v "$EVIDENCE/redhat-release-key.txt:/release-key.txt:ro" "$verifier" verify --key /release-key.txt \
+            --new-bundle-format=false --insecure-ignore-tlog "$ref" > "$EVIDENCE/release-signature.json"
+          docker run --rm --cap-drop ALL --security-opt no-new-privileges=true \
+            -v "$EVIDENCE/redhat-release-key.txt:/release-key.txt:ro" "$verifier" verify-attestation --key /release-key.txt \
+            --insecure-ignore-tlog --type spdxjson "$ref" > "$EVIDENCE/release-sbom-attestation.json"
+          printf 'verified\n' > "$EVIDENCE/signature-status.txt"
+      - name: Inspect installer boundary and exact runtime image
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s "$EVIDENCE/selected-image-ref.txt" || exit 0
+          test "$(cat "$EVIDENCE/signature-status.txt")" = verified
+          ref="$(cat "$EVIDENCE/selected-image-ref.txt")"
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges=true \
+            --user 10001:10001 --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m --entrypoint python3 "$ref" \
+            -I -c 'import importlib.util,json,os,sqlite3,ssl,sys; print(json.dumps({"python":list(sys.version_info[:3]),"executable":sys.executable,"uid":os.getuid(),"sqlite":sqlite3.sqlite_version,"openssl":ssl.OPENSSL_VERSION,"installer_modules":{n:importlib.util.find_spec(n) is not None for n in ("pip","setuptools","wheel")}}))' > "$EVIDENCE/runtime-identity.json"
+          cid="$(docker create --entrypoint python3 "$ref")"
+          trap 'docker rm -f "$cid" >/dev/null 2>&1 || true' EXIT
+          docker export "$cid" | tar -tf - > "$EVIDENCE/rootfs-paths.txt"
+          docker rm "$cid" >/dev/null
+          trap - EXIT
+          docker save -o "$RUNNER_TEMP/hummingbird-selected.tar" "$ref"
+          sha256sum "$RUNNER_TEMP/hummingbird-selected.tar" | cut -d ' ' -f 1 > "$EVIDENCE/selected-archive.sha256"
+      - name: Collect unfiltered OS and library scan for selected base
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s "$EVIDENCE/selected-image-ref.txt" || exit 0
+          test -s "$EVIDENCE/selected-archive.sha256"
+          docker run --rm --platform linux/amd64 \
+            -v "$RUNNER_TEMP/hummingbird-selected.tar:/scan/selected.tar:ro" -v "$EVIDENCE:/evidence" \
+            ghcr.io/aquasecurity/trivy:0.69.3@sha256:7228e304ae0f610a1fad937baa463598cadac0c2ac4027cc68f3a8b997115689 \
+            image --input /scan/selected.tar --scanners vuln --pkg-types os,library --list-all-pkgs --format json --output /evidence/trivy.json --exit-code 0 --timeout 10m
+          test "$(sha256sum "$RUNNER_TEMP/hummingbird-selected.tar" | cut -d ' ' -f 1)" = "$(cat "$EVIDENCE/selected-archive.sha256")"
+          printf 'evidence_collected_not_worker_qualified\n' > "$EVIDENCE/probe-status.txt"
+      - name: Retain evidence only (not a deployable image)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: r10d-hummingbird-public-prequalification
+          path: ${{ runner.temp }}/hummingbird-evidence/
+          if-no-files-found: error
+          retention-days: 14
