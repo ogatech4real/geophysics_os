@@ -8,6 +8,9 @@ on:
       - '.github/workflows/r10c35-vendor-probe.yml'
       - 'deploy/vendor-probe/**'
       - 'scripts/release_vendor_probe.py'
+      - 'scripts/release_runtime_eligibility.py'
+      - 'scripts/tests/test_release_runtime_eligibility.py'
+      - 'docs/recovery/R10C36_wolfi_runtime_review.json'
       - 'scripts/release_probe_seed_inventory.py'
       - 'scripts/tests/test_release_vendor_probe.py'
   workflow_dispatch:
@@ -78,6 +81,8 @@ jobs:
           docker run --rm -i --network none --read-only --cap-drop ALL --security-opt no-new-privileges=true --user 10001:10001 --entrypoint python3.12 "$image" -I - --revision "$GITHUB_SHA" --image-id "$image_id" < scripts/release_probe_seed_inventory.py > "$EVIDENCE/probe-seed-inventory.json"
       - name: Reconcile all probe packages and record exact vendor-version evidence
         run: python scripts/release_vendor_probe.py "$EVIDENCE" --revision "$GITHUB_SHA" --require-seed-inventory
+      - name: Assess all historical advisories and runtime migration eligibility
+        run: python scripts/release_runtime_eligibility.py "$EVIDENCE" --revision "$GITHUB_SHA"
       - name: Retain probe evidence even on failure (never retain the image)
         if: always()
         uses: actions/upload-artifact@v4

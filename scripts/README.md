@@ -30,3 +30,5 @@
   build-stage remediation does not release the three unresolved vendor holds.
 
 - R10C3.5: isolated [public vendor-package probe](../docs/recovery/R10C35_vendor_probe.md). It cannot clear the canonical worker or authorize deployment.
+
+- R10C3.6: `release_runtime_eligibility.py <probe-evidence> --revision <exact-revision>` independently replays the full probe and reviews all 17 historical advisories plus dormant seed metadata. Use `--historical-replay` only for unchanged earlier artifacts with a different review checkout; `--require-package-clearance` fails while a package hold remains. See [runtime eligibility](../docs/recovery/R10C36_runtime_eligibility.md). No probe can authorize a worker handoff.

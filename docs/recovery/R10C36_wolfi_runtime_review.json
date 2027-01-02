@@ -1,0 +1,189 @@
+{
+  "advisories": [
+    {
+      "assessment": "minimum_upstream",
+      "historical_source": "ncurses",
+      "id": "CVE-2025-69720",
+      "minimum_upstream": "6.5.20251213",
+      "notes": "ncurses upstream dated patch level; apply conservative minimum to every source-origin member.",
+      "reference": "https://security-tracker.debian.org/tracker/CVE-2025-69720",
+      "reviewed_vendor_versions": []
+    },
+    {
+      "assessment": "minimum_upstream",
+      "historical_source": "sqlite3",
+      "id": "CVE-2026-119373",
+      "minimum_upstream": "3.54.0",
+      "notes": "Upstream fix included in 3.54.0.",
+      "reference": "https://security-tracker.debian.org/tracker/CVE-2026-119373",
+      "reviewed_vendor_versions": []
+    },
+    {
+      "assessment": "minimum_upstream",
+      "historical_source": "sqlite3",
+      "id": "CVE-2026-119374",
+      "minimum_upstream": "3.54.0",
+      "notes": "Upstream fix included in 3.54.0.",
+      "reference": "https://security-tracker.debian.org/tracker/CVE-2026-119374",
+      "reviewed_vendor_versions": []
+    },
+    {
+      "assessment": "minimum_upstream",
+      "historical_source": "sqlite3",
+      "id": "CVE-2026-119379",
+      "minimum_upstream": "3.54.0",
+      "notes": "Upstream fix included in 3.54.0.",
+      "reference": "https://security-tracker.debian.org/tracker/CVE-2026-119379",
+      "reviewed_vendor_versions": []
+    },
+    {
+      "assessment": "minimum_upstream",
+      "historical_source": "sqlite3",
+      "id": "CVE-2026-119586",
+      "minimum_upstream": "3.55.0",
+      "notes": "Upstream shell fix included in 3.55.0; do not inherit Ubuntu not-affected status.",
+      "reference": "https://security-tracker.debian.org/tracker/CVE-2026-119586",
+      "reviewed_vendor_versions": []
+    },
+    {
+      "assessment": "hold_unverified_vendor_patch",
+      "historical_source": "glibc",
+      "id": "CVE-2026-146838",
+      "minimum_upstream": null,
+      "notes": "glibc 2.44 is in the affected upstream range. Wolfi 2.44-r43 tracks a branch commit; verified fix ancestry or exact vendor advisory is missing.",
+      "reference": "https://security-tracker.debian.org/tracker/CVE-2026-146838",
+      "reviewed_vendor_versions": []
+    },
+    {
+      "assessment": "hold_no_verified_fixed_package",
+      "historical_source": "sqlite3",
+      "id": "CVE-2026-154739",
+      "minimum_upstream": null,
+      "notes": "Upstream SQLite through 3.55.0 is affected; Wolfi sqlite 3.55.0-r0 recipe uses release archive without recorded fix patch. No verified signed Wolfi fix.",
+      "reference": "https://security-tracker.debian.org/tracker/CVE-2026-154739",
+      "reviewed_vendor_versions": []
+    },
+    {
+      "assessment": "hold_no_verified_fixed_package",
+      "historical_source": "sqlite3",
+      "id": "CVE-2026-154740",
+      "minimum_upstream": null,
+      "notes": "Upstream SQLite through 3.55.0 is affected; Wolfi sqlite 3.55.0-r0 recipe uses release archive without recorded fix patch. No verified signed Wolfi fix.",
+      "reference": "https://security-tracker.debian.org/tracker/CVE-2026-154740",
+      "reviewed_vendor_versions": []
+    },
+    {
+      "assessment": "minimum_upstream",
+      "historical_source": "sqlite3",
+      "id": "CVE-2026-159452",
+      "minimum_upstream": "3.55.0",
+      "notes": "Upstream fix included in 3.55.0; this does not clear CVE-2026-154739 or CVE-2026-154740.",
+      "reference": "https://security-tracker.debian.org/tracker/CVE-2026-159452",
+      "reviewed_vendor_versions": []
+    },
+    {
+      "assessment": "absence_required",
+      "historical_source": "systemd",
+      "id": "CVE-2026-16742",
+      "minimum_upstream": null,
+      "notes": "systemd is absent from the reconciled probe APK inventory; any presence requires new review.",
+      "reference": "https://security-tracker.debian.org/tracker/CVE-2026-16742",
+      "reviewed_vendor_versions": []
+    },
+    {
+      "assessment": "minimum_upstream",
+      "historical_source": "acl",
+      "id": "CVE-2026-54369",
+      "minimum_upstream": "2.4.0",
+      "notes": "Upstream fix included in ACL 2.4.0.",
+      "reference": "https://security-tracker.debian.org/tracker/CVE-2026-54369",
+      "reviewed_vendor_versions": []
+    },
+    {
+      "assessment": "minimum_upstream",
+      "historical_source": "util-linux",
+      "id": "CVE-2026-76642",
+      "minimum_upstream": "2.42.4",
+      "notes": "Conservative complete util-linux upstream minimum for the reviewed group.",
+      "reference": "https://security-tracker.debian.org/tracker/CVE-2026-76642",
+      "reviewed_vendor_versions": []
+    },
+    {
+      "assessment": "minimum_upstream",
+      "historical_source": "util-linux",
+      "id": "CVE-2026-78408",
+      "minimum_upstream": "2.42.4",
+      "notes": "Upstream fix at 2.42.4; do not inherit Ubuntu not-affected status.",
+      "reference": "https://security-tracker.debian.org/tracker/CVE-2026-78408",
+      "reviewed_vendor_versions": []
+    },
+    {
+      "assessment": "minimum_upstream",
+      "historical_source": "util-linux",
+      "id": "CVE-2026-78409",
+      "minimum_upstream": "2.42.4",
+      "notes": "Conservative complete util-linux upstream minimum.",
+      "reference": "https://security-tracker.debian.org/tracker/CVE-2026-78409",
+      "reviewed_vendor_versions": []
+    },
+    {
+      "assessment": "minimum_upstream",
+      "historical_source": "util-linux",
+      "id": "CVE-2026-78410",
+      "minimum_upstream": "2.42.4",
+      "notes": "Conservative complete util-linux upstream minimum, including legacy bind-source path.",
+      "reference": "https://security-tracker.debian.org/tracker/CVE-2026-78410",
+      "reviewed_vendor_versions": []
+    },
+    {
+      "assessment": "absence_required",
+      "historical_source": "dpkg",
+      "id": "CVE-2026-91094",
+      "minimum_upstream": null,
+      "notes": "dpkg is absent from the reconciled probe APK inventory; any presence requires new review.",
+      "reference": "https://security-tracker.debian.org/tracker/CVE-2026-91094",
+      "reviewed_vendor_versions": []
+    },
+    {
+      "assessment": "absence_required",
+      "historical_source": "perl",
+      "id": "CVE-2026-9538",
+      "minimum_upstream": null,
+      "notes": "perl is absent from the reconciled probe APK inventory; any presence requires new review.",
+      "reference": "https://security-tracker.debian.org/tracker/CVE-2026-9538",
+      "reviewed_vendor_versions": []
+    }
+  ],
+  "comparison_source_revision": "2f8543928950b5a8f91d61b299b9475477672b11",
+  "evidence_source_revision": "fbaf4567644f8f6c292469ba07581abba784fea4",
+  "reviewed_on": "2027-01-02",
+  "schema": "geophysics-os/wolfi-runtime-review/v1",
+  "vendor_sources": {
+    "glibc_recipe": {
+      "git_blob": "18567a67db99f48cfbdd3002de73415462f2a4d1",
+      "observed_release": "2.44-r43",
+      "upstream_commit": "f30fb2c1e9d4c5f469ea1d3fd84b30544dc6c434",
+      "url": "https://github.com/wolfi-dev/os/blob/main/glibc-2.44.yaml"
+    },
+    "pip_advisories": {
+      "advisory": "CGA-p6wh-jxvc-2c6c",
+      "git_blob": "bc50763840841469d6d04baeec7cb6681c7d79da",
+      "url": "https://github.com/wolfi-dev/advisories/blob/main/py3-pip.advisories.yaml",
+      "vendor_status": "pending-upstream-fix"
+    },
+    "pip_recipe": {
+      "git_blob": "47c9aafdb846932cb0cb02597ba601576b35ac4e",
+      "observed_release": "26.3.1-r0",
+      "url": "https://github.com/wolfi-dev/os/blob/main/py3-pip.yaml"
+    },
+    "sqlite_advisories": {
+      "git_blob": "e19b0cfbc7a1c9a33bf325b0a73673933257b9f4",
+      "url": "https://github.com/wolfi-dev/advisories/blob/main/sqlite.advisories.yaml"
+    },
+    "sqlite_recipe": {
+      "git_blob": "0db5bc68df76b21a71508ac1ac0ef2029b4715f6",
+      "observed_release": "3.55.0-r0",
+      "url": "https://github.com/wolfi-dev/os/blob/main/sqlite.yaml"
+    }
+  }
+}
