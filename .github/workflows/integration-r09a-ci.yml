@@ -5,6 +5,8 @@ on:
     branches:
       - main
       - recovery/release-baseline
+      # Exact candidate-head CI before a reviewed recovery baseline integration.
+      - 'recovery/candidate/**'
       - recovery/scientific-baseline
     tags:
       - 'v*'
